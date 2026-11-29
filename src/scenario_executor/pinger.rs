@@ -257,8 +257,8 @@ fn pinger(
     let span = debug_span!("pinger");
     #[derive(serde::Deserialize)]
     struct Opts {
-        //@ Send a ping each this number of milliseconds
-        interval_ms: u64,
+        //@ Send a ping each this number of microseconds
+        interval_us: u64,
 
         //@ Stop sending pings after this number of them
         max_pings: Option<usize>,
@@ -268,8 +268,8 @@ fn pinger(
         print_rtts: bool,
     }
     let opts: Opts = rhai::serde::from_dynamic(&opts)?;
-    if opts.interval_ms == 0 {
-        return Err(ctx.err("interval_ms must not be zero"));
+    if opts.interval_us == 0 {
+        return Err(ctx.err("interval_us must not be zero"));
     }
     let inner = ctx.lutbar(inner)?;
     debug!(parent: &span, inner=?inner, "options parsed");
@@ -290,7 +290,7 @@ fn pinger(
     let writer = start_pinging(
         inner_write,
         baseline,
-        Duration::from_millis(opts.interval_ms),
+        Duration::from_micros(opts.interval_us),
         opts.max_pings,
     );
 

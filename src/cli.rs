@@ -417,11 +417,15 @@ pub struct WebsocatArgs {
     #[arg(long)]
     pub ping_interval: Option<u64>,
 
-    /// Print measured round-trip-time to stderr after each received WebSocket pong. Requires --ping-interval.
+    /// Send WebSocket pings each this number of microseconds
+    #[arg(long, conflicts_with = "ping_interval")]
+    pub ping_interval_us: Option<u64>,
+
+    /// Print measured round-trip-time to stderr after each received WebSocket pong. Requires --ping-interval or --ping-interval-us.
     #[arg(long)]
     pub print_ping_rtts: bool,
 
-    /// Stop sending pings after this number of sent pings. Requires --ping-interval.
+    /// Stop sending pings after this number of sent pings. Requires --ping-interval or --ping-interval-us.
     #[arg(long)]
     pub max_sent_pings: Option<usize>,
 

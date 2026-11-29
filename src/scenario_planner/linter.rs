@@ -19,7 +19,7 @@ pub enum Lint {
     )]
     UnusedSeparatorOption,
     #[strum(
-        to_string = "--print-ping-rtts and --max-sent-pings have no effect without --ping-interval"
+        to_string = "--print-ping-rtts and --max-sent-pings have no effect without --ping-interval or --ping-interval-us"
     )]
     PingOptionsWithoutInterval,
 }
@@ -47,6 +47,7 @@ impl WebsocatInvocation {
         }
 
         if self.opts.ping_interval.is_none()
+            && self.opts.ping_interval_us.is_none()
             && (self.opts.print_ping_rtts || self.opts.max_sent_pings.is_some())
         {
             ret.push(Lint::PingOptionsWithoutInterval);

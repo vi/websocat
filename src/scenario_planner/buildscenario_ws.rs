@@ -113,11 +113,13 @@ impl Overlay {
                     "let {ws} = ws_wrap(#{{{oo}client: {client_mode}}}, {inner_var});"
                 ));
 
-                let Some(interval) = env.opts.ping_interval else {
-                    return Ok(ws);
+                let interval_us = match (env.opts.ping_interval, env.opts.ping_interval_us) {
+                    (Some(s), _) => s.saturating_mul(1_000_000),
+                    (None, Some(us)) => us,
+                    (None, None) => return Ok(ws),
                 };
                 let pinged = env.vars.getnewvarname("ws");
-                let mut po = format!("interval_ms: {},", interval.saturating_mul(1000));
+                let mut po = format!("interval_us: {interval_us},");
                 if let Some(n) = env.opts.max_sent_pings {
                     po.push_str(&format!("max_pings: {n},"));
                 }
