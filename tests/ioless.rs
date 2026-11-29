@@ -64,6 +64,10 @@ t_p!(wsping_between_data, r#"-b --no-close --ping-interval 1 --max-sent-pings 1 
 t_p!(wsping_rtt, r#"-b --no-close --ping-interval 1 --max-sent-pings 1 --print-ping-rtts mock_stream_socket:'T1500' ws-lowlevel-server:mock_stream_socket:'W \x89\x0c\0\0\0\0\0\0\0\x01\0\0\0\0|T250|R \x8a\x8c\0\0\0\0\0\0\0\0\0\0\0\x01\0\0\0\0'"#);
 t_p!(wsping_us, r#"-b --no-close --ping-interval-us 3000 --max-sent-pings 1 mock_stream_socket:'T5' ws-lowlevel-server:mock_stream_socket:'W \x89\x0c\0\0\0\0\0\0\0\0\0\x2d\xc6\xc0'"#);
 
+t_p!(lpping1, r#"-b --ping-interval 1 --lengthprefixed-include-control mock_stream_socket:'T1500' pinger:lengthprefixed:mock_stream_socket:'W \x80\0\0\x0d\x09\0\0\0\0\0\0\0\x01\0\0\0\0|W \x80\0\0\x01\x08'"#);
+t_p!(lpping_max, r#"-b --ping-interval 1 --max-sent-pings 2 --lengthprefixed-include-control mock_stream_socket:'T3500' pinger:lengthprefixed:mock_stream_socket:'W \x80\0\0\x0d\x09\0\0\0\0\0\0\0\x01\0\0\0\0|W \x80\0\0\x0d\x09\0\0\0\0\0\0\0\x02\0\0\0\0|W \x80\0\0\x01\x08'"#);
+t_p!(lpping_between_data, r#"-b --ping-interval 1 --lengthprefixed-include-control chunks:mock_stream_socket:'R ABC|T1500|R DEF' pinger:lengthprefixed:mock_stream_socket:'W \0\0\0\x03ABC|W \x80\0\0\x0d\x09\0\0\0\0\0\0\0\x01\0\0\0\0|W \0\0\0\x03DEF|W \x80\0\0\x01\x08'"#);
+
 t!(exitoneof_unfinished_write1, r#"-bn -E ws-lowlevel-client:mock_stream_socket:'R \x82\x03ABC|T500' write-splitoff:mock_stream_socket:'T50' --write-splitoff-omit-shutdown --write-splitoff=mock_stream_socket:'W AB|T200|W C'"#);
 t!(exitoneof_unfinished_write2, r#"-tn -E ws-lowlevel-client:mock_stream_socket:'R \x81\x03ABC|T500' write-splitoff:mock_stream_socket:'T50' --write-splitoff-omit-shutdown --write-splitoff=mock_stream_socket:'W AB|T200|W C\n'"#);
 

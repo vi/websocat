@@ -113,23 +113,7 @@ impl Overlay {
                     "let {ws} = ws_wrap(#{{{oo}client: {client_mode}}}, {inner_var});"
                 ));
 
-                let interval_us = match (env.opts.ping_interval, env.opts.ping_interval_us) {
-                    (Some(s), _) => s.saturating_mul(1_000_000),
-                    (None, Some(us)) => us,
-                    (None, None) => return Ok(ws),
-                };
-                let pinged = env.vars.getnewvarname("ws");
-                let mut po = format!("interval_us: {interval_us},");
-                if let Some(n) = env.opts.max_sent_pings {
-                    po.push_str(&format!("max_pings: {n},"));
-                }
-                if env.opts.print_ping_rtts {
-                    po.push_str("print_rtts: true,");
-                }
-                env.printer
-                    .print_line(&format!("let {pinged} = pinger(#{{{po}}}, {ws});"));
-
-                Ok(pinged)
+                Ok(ws)
             }
 
             Overlay::WsAccept {} => {

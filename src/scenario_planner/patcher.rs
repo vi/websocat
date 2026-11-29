@@ -25,6 +25,10 @@ impl WebsocatInvocation {
             .apply_to_all(|x| x.maybe_splitup_ws_u_overlay(&self.opts))?;
         self.stacks
             .apply_to_all(|x| x.maybe_splitup_server_ws_endpoint())?;
+        if self.opts.ping_interval.is_some() || self.opts.ping_interval_us.is_some() {
+            self.stacks
+                .apply_to_all(|x| x.insert_pinger_after_ws_framer())?;
+        }
         if !self.opts.late_resolve {
             self.stacks
                 .apply_to_all(|x| x.maybe_early_resolve(&mut self.beginning, vars))?;
@@ -477,6 +481,20 @@ impl SpecifierStack {
         Ok(())
     }
 
+    fn insert_pinger_after_ws_framer(&mut self) -> anyhow::Result<()> {
+        let Some(i) = self
+            .overlays
+            .iter()
+            .position(|ovl| matches!(ovl, Overlay::WsFramer { .. }))
+        else {
+            return Ok(());
+        };
+        if !matches!(self.overlays.get(i + 1), Some(Overlay::Pinger)) {
+            self.overlays.insert(i + 1, Overlay::Pinger);
+        }
+        Ok(())
+    }
+
     fn maybe_early_resolve(
         &mut self,
         beginning: &mut Vec<PreparatoryAction>,
@@ -549,6 +567,7 @@ impl SpecifierStack {
                 Overlay::WriteSplitoff => (),
                 Overlay::Defragment => (),
                 Overlay::Tee => (),
+                Overlay::Pinger => (),
             }
         }
         if let Some(i) = index {

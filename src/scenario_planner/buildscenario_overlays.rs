@@ -175,6 +175,30 @@ impl Overlay {
             Overlay::Tee => {
                 panic!("Tee is not supposed to emit scenario chunk as an overlay")
             }
+            Overlay::Pinger => {
+                let varnam = env.vars.getnewvarname("pinger");
+                let interval_us = match (env.opts.ping_interval, env.opts.ping_interval_us) {
+                    (Some(s), None) => s.saturating_mul(1_000_000),
+                    (None, Some(us)) => us,
+                    _ => anyhow::bail!(
+                        "`pinger:` overlay needs exactly one of --ping-interval or --ping-interval-us"
+                    ),
+                };
+                if interval_us == 0 {
+                    anyhow::bail!("Ping interval must not be zero");
+                }
+                let mut oo = format!("interval_us: {interval_us},");
+                if let Some(n) = env.opts.max_sent_pings {
+                    oo.push_str(&format!("max_pings: {n},"));
+                }
+                if env.opts.print_ping_rtts {
+                    oo.push_str("print_rtts: true,");
+                }
+
+                env.printer
+                    .print_line(&format!("let {varnam} = pinger(#{{{oo}}}, {inner_var});"));
+                Ok(varnam)
+            }
         }
     }
     pub(super) fn end_print(&self, env: &mut ScenarioPrintingEnvironment<'_>) {
@@ -202,6 +226,7 @@ impl Overlay {
                 panic!("WriteSplitoff should be converted into an endpoint");
             }
             Overlay::Defragment => (),
+            Overlay::Pinger => (),
             Overlay::Tee => {
                 panic!("Tee is not supposed to emit scenario chunk as an overlay")
             }
