@@ -33,7 +33,7 @@ const PING_PAYLOAD_LEN: usize = 12;
 const MAX_PONG_LEN: usize = 125;
 
 struct SharedWriter {
-    inner: Pin<Box<dyn PacketWrite + Send>>,
+    inner: DatagramWrite,
     sem: PollSemaphore,
     eof_written: bool,
 }
@@ -62,7 +62,7 @@ impl PacketWrite for DataWriter {
             }
         }
 
-        let ret = ready!(shared.inner.as_mut().poll_write(cx, buf, flags));
+        let ret = ready!(shared.inner.snk.as_mut().poll_write(cx, buf, flags));
         if flags.contains(BufferFlag::Eof) {
             shared.eof_written = true;
         }
@@ -73,7 +73,7 @@ impl PacketWrite for DataWriter {
 
 /// Passes everything through, but measures round-trip time when a Pong to our ping comes back.
 struct PongWatcher {
-    inner: Pin<Box<dyn PacketRead + Send>>,
+    inner: DatagramRead,
     baseline: Instant,
     pong_buf: Vec<u8>,
     print_rtts: bool,
@@ -118,7 +118,7 @@ impl PacketRead for PongWatcher {
         buf: &mut [u8],
     ) -> Poll<std::io::Result<PacketReadResult>> {
         let this = self.get_mut();
-        let ret = ready!(this.inner.as_mut().poll_read(cx, buf))?;
+        let ret = ready!(this.inner.src.as_mut().poll_read(cx, buf))?;
 
         if ret.flags.contains(BufferFlag::Pong) {
             let chunk = &buf[ret.buffer_subset.clone()];
@@ -159,11 +159,11 @@ async fn send_one_ping(
                 Some(p) => sem_permit = Some(p),
             }
         }
-        let ret =
-            ready!(shared
-                .inner
-                .as_mut()
-                .poll_write(cx, &mut payload[..], BufferFlag::Ping.into()));
+        let ret = ready!(shared.inner.snk.as_mut().poll_write(
+            cx,
+            &mut payload[..],
+            BufferFlag::Ping.into()
+        ));
         sem_permit = None;
         match ret {
             Ok(()) => Poll::Ready(PingWriteOutcome::Sent),
@@ -212,7 +212,7 @@ async fn ping_loop(
 
 /// Wrap the writer so that it can be shared with a ping timer task, then start the task.
 fn start_pinging(
-    inner: Pin<Box<dyn PacketWrite + Send>>,
+    inner: DatagramWrite,
     baseline: Instant,
     interval: Duration,
     max_pings: Option<usize>,
@@ -278,7 +278,7 @@ fn ping_sender(
     let _entered = span.enter();
 
     let writer = start_pinging(
-        inner_write.snk,
+        inner_write,
         baseline,
         Duration::from_millis(opts.interval_ms),
         opts.max_pings,
@@ -287,7 +287,7 @@ fn ping_sender(
     let x = DatagramSocket {
         read: Some(DatagramRead {
             src: Box::pin(PongWatcher {
-                inner: inner_read.src,
+                inner: inner_read,
                 baseline,
                 pong_buf: Vec::new(),
                 print_rtts: opts.print_rtts,
@@ -339,7 +339,9 @@ mod tests {
     async fn no_pings_after_eof() {
         let log = Log::default();
         let mut w = start_pinging(
-            Box::pin(Recorder(log.clone())),
+            DatagramWrite {
+                snk: Box::pin(Recorder(log.clone())),
+            },
             Instant::now(),
             Duration::from_secs(1),
             None,
@@ -359,7 +361,9 @@ mod tests {
     async fn stops_when_writer_is_dropped() {
         let log = Log::default();
         let w = start_pinging(
-            Box::pin(Recorder(log.clone())),
+            DatagramWrite {
+                snk: Box::pin(Recorder(log.clone())),
+            },
             Instant::now(),
             Duration::from_secs(1),
             None,
