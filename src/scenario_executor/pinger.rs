@@ -239,12 +239,12 @@ fn start_pinging(
 //@ Pongs and everything else are passed through to the reader unchanged.
 //@
 //@ This does not drop the connection if pongs stop coming.
-fn ping_sender(
+fn pinger(
     ctx: NativeCallContext,
     opts: Dynamic,
     inner: Handle<DatagramSocket>,
 ) -> RhResult<Handle<DatagramSocket>> {
-    let span = debug_span!("ping_sender");
+    let span = debug_span!("pinger");
     #[derive(serde::Deserialize)]
     struct Opts {
         //@ Send a ping each this number of milliseconds
@@ -305,7 +305,7 @@ fn ping_sender(
 }
 
 pub fn register(engine: &mut Engine) {
-    engine.register_fn("ping_sender", ping_sender);
+    engine.register_fn("pinger", pinger);
 }
 
 #[cfg(test)]

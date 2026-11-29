@@ -125,7 +125,7 @@ impl Overlay {
                     po.push_str("print_rtts: true,");
                 }
                 env.printer
-                    .print_line(&format!("let {pinged} = ping_sender(#{{{po}}}, {ws});"));
+                    .print_line(&format!("let {pinged} = pinger(#{{{po}}}, {ws});"));
 
                 Ok(pinged)
             }
