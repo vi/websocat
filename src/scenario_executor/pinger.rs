@@ -147,15 +147,20 @@ async fn send_one_ping(
     let mut sem_permit: Option<OwnedSemaphorePermit> = None;
     std::future::poll_fn(|cx| {
         let Some(shared) = shared.upgrade() else {
+            debug!("writer is dropped, stopping pings");
             return Poll::Ready(PingWriteOutcome::Stop);
         };
         let mut shared = shared.lock().unwrap();
         if shared.eof_written {
+            debug!("writer is shut down, stopping pings");
             return Poll::Ready(PingWriteOutcome::Stop);
         }
         if sem_permit.is_none() {
             match ready!(shared.sem.poll_acquire(cx)) {
-                None => return Poll::Ready(PingWriteOutcome::Stop),
+                None => {
+                    debug!("writer semaphore is closed, stopping pings");
+                    return Poll::Ready(PingWriteOutcome::Stop);
+                }
                 Some(p) => sem_permit = Some(p),
             }
         }
@@ -168,7 +173,7 @@ async fn send_one_ping(
         match ret {
             Ok(()) => Poll::Ready(PingWriteOutcome::Sent),
             Err(e) => {
-                warn!("failed to send a ping: {e}");
+                warn!("failed to send a ping, stopping pings: {e}");
                 Poll::Ready(PingWriteOutcome::Stop)
             }
         }
@@ -187,7 +192,7 @@ async fn ping_loop(
     let mut sent = 0usize;
     loop {
         if max_pings.is_some_and(|m| sent >= m) {
-            debug!("not sending pings anymore");
+            debug!("sent {sent} pings, which is the limit; stopping pings");
             return;
         }
         timer.tick().await;
@@ -202,10 +207,7 @@ async fn ping_loop(
                 debug!("sent a ping");
                 sent += 1;
             }
-            PingWriteOutcome::Stop => {
-                debug!("socket is gone or shut down, stopping pings");
-                return;
-            }
+            PingWriteOutcome::Stop => return,
         }
     }
 }
@@ -238,6 +240,7 @@ fn start_pinging(
 //@ Ping payload is 12 bytes: seconds (u64) and nanoseconds (u32) since this function was called, big endian.
 //@ Pongs and everything else are passed through to the reader unchanged.
 //@
+//@ Pings stop after the writer is shut down or dropped.
 //@ This does not drop the connection if pongs stop coming.
 fn pinger(
     ctx: NativeCallContext,
