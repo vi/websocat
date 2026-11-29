@@ -78,21 +78,28 @@ struct PongWatcher {
     pong_buf: Vec<u8>,
     print_rtts: bool,
     scenario: Weak<Scenario>,
+    warned_about_foreign_pong: bool,
 }
 
 impl PongWatcher {
-    fn handle_pong(&mut self) {
-        let Ok(payload) = <[u8; PING_PAYLOAD_LEN]>::try_from(&self.pong_buf[..]) else {
-            debug!("pong with a foreign payload");
-            return;
-        };
+    /// Time since `baseline` encoded in the pong, if it looks like a reply to our ping.
+    fn decode_pong(&self) -> Option<Duration> {
+        let payload = <[u8; PING_PAYLOAD_LEN]>::try_from(&self.pong_buf[..]).ok()?;
         let secs = u64::from_be_bytes(payload[0..8].try_into().unwrap());
         let nanos = u32::from_be_bytes(payload[8..12].try_into().unwrap());
-        if nanos >= 1_000_000_000 {
-            debug!("pong with a foreign payload");
+        (nanos < 1_000_000_000).then(|| Duration::new(secs, nanos))
+    }
+
+    fn handle_pong(&mut self) {
+        let Some(sent) = self.decode_pong() else {
+            if self.warned_about_foreign_pong {
+                debug!("received a pong that is not a reply to our ping");
+            } else {
+                warn!("received a pong that is not a reply to our ping, not measuring its RTT; further such pongs are logged at debug level");
+                self.warned_about_foreign_pong = true;
+            }
             return;
-        }
-        let sent = Duration::new(secs, nanos);
+        };
         let rtt = self
             .baseline
             .elapsed()
@@ -295,6 +302,7 @@ fn pinger(
                 pong_buf: Vec::new(),
                 print_rtts: opts.print_rtts,
                 scenario: Arc::downgrade(&ctx.get_scenario()?),
+                warned_about_foreign_pong: false,
             }),
         }),
         write: Some(DatagramWrite {
