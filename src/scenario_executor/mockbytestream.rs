@@ -14,7 +14,7 @@ use super::{
 //@
 //@ Argument is a specially formatted string describing operations, separated by `|` character.
 //@
-//@ Operations:
+//@ Operations (incomplete list):
 //@
 //@ * `R` - make the socket return specified chunk of data
 //@ * `W` - make the socket wait for incoming data and check if it matches the sample
@@ -42,7 +42,11 @@ fn mock_stream_socket(ctx: NativeCallContext, content: String) -> RhResult<Handl
         }
     }
 
-    let io = builder.enable_shutdown_checking().build();
+    let mut io = builder.enable_shutdown_checking().build();
+
+    io.set_debug_callback(Box::new(move |txt, ctx| {
+        tracing::info!("mock_dbg `{txt}` rb {} wb {} src {:?}", ctx.read_bytes, ctx.written_bytes, ctx.source);
+    }));
 
     let (r, w) = tokio::io::split(io);
 
