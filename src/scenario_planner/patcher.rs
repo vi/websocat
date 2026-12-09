@@ -354,7 +354,15 @@ impl SpecifierStack {
                 };
 
                 let default_port = if wss_mode { 443 } else { 80 };
-                let (mut host, port) = (auth.host(), auth.port_u16().unwrap_or(default_port));
+                let mut host = auth.host();
+                // Not `auth.port_u16()`: it returns `None` for an invalid port like `99999` too.
+                let port = match auth.as_str()[host.len()..].strip_prefix(':') {
+                    None | Some("") => default_port,
+                    Some(p) => match p.parse() {
+                        Ok(p) => p,
+                        Err(_) => anyhow::bail!("Invalid port in URL: {p}"),
+                    },
+                };
 
                 if host.starts_with('[') && host.ends_with(']') {
                     host = host.strip_prefix('[').unwrap().strip_suffix(']').unwrap();
@@ -803,5 +811,45 @@ impl SpecifierStack {
         }
 
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::types::{SpecifierPosition, SpecifierStack};
+
+    fn ws_url_to_tcp_endpoint(url: &str) -> anyhow::Result<String> {
+        let mut stack = SpecifierStack::my_from_str(url.as_ref(), SpecifierPosition::Left)?;
+        stack.maybe_splitup_client_ws_endpoint()?;
+        Ok(format!("{:?}", stack.innermost))
+    }
+
+    #[test]
+    fn ws_url_port() {
+        let check = |url, expected: &str| {
+            assert_eq!(ws_url_to_tcp_endpoint(url).unwrap(), expected, "{url}");
+        };
+        check("ws://127.0.0.1:1234/", "TcpConnectByIp(127.0.0.1:1234)");
+        check("ws://[::1]/", "TcpConnectByIp([::1]:80)");
+        check(
+            "wss://example.com/",
+            r#"TcpConnectByLateHostname { hostname: "example.com:443" }"#,
+        );
+        check(
+            "ws://example.com:/",
+            r#"TcpConnectByLateHostname { hostname: "example.com:80" }"#,
+        );
+    }
+
+    #[test]
+    fn ws_url_invalid_port() {
+        for url in [
+            "ws://127.0.0.1:99999/",
+            "ws://[::1]:65536/",
+            "wss://example.com:12a/",
+        ] {
+            let ret = ws_url_to_tcp_endpoint(url);
+            assert!(ret.is_err(), "{url} gave {ret:?}");
+        }
     }
 }
