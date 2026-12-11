@@ -259,6 +259,12 @@ pub enum Overlay {
     //@
     //@ Each write is copied to all of the nodes, each node can also produce a message.
     Tee,
+
+    //@ Periodically send pings (e.g. WebSocket pings) to the underlying datagram socket.
+    //@ Interval is taken from --ping-interval or --ping-interval-us CLI argument.
+    //@
+    //@ Automatically inserted after WebSocket framing when --ping-interval or --ping-interval-us is specified.
+    Pinger,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

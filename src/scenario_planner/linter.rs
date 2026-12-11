@@ -1,4 +1,4 @@
-use super::types::{Endpoint, SocketType, WebsocatInvocation};
+use super::types::{Endpoint, OverlayDiscriminants, SocketType, WebsocatInvocation};
 
 #[derive(strum_macros::Display)]
 pub enum Lint {
@@ -18,6 +18,14 @@ pub enum Lint {
         to_string = "You have specified separator-related option (--separator or --separator-n or --null-terminated), but Websocat is operating in bytestream-oriented mode where separators are not used. Consider `-t` option or `lines:` overlay."
     )]
     UnusedSeparatorOption,
+    #[strum(
+        to_string = "--print-ping-rtts and --max-sent-pings have no effect without --ping-interval or --ping-interval-us"
+    )]
+    PingOptionsWithoutInterval,
+    #[strum(
+        to_string = "--ping-interval or --ping-interval-us is specified, but there is no WebSocket framing or `pinger:` overlay to send pings"
+    )]
+    PingIntervalWithoutPinger,
 }
 
 impl WebsocatInvocation {
@@ -42,6 +50,13 @@ impl WebsocatInvocation {
             ret.push(Lint::ListenerAtTheWrongSide);
         }
 
+        if self.opts.ping_interval.is_none()
+            && self.opts.ping_interval_us.is_none()
+            && (self.opts.print_ping_rtts || self.opts.max_sent_pings.is_some())
+        {
+            ret.push(Lint::PingOptionsWithoutInterval);
+        }
+
         ret
     }
 
@@ -54,6 +69,20 @@ impl WebsocatInvocation {
                 || self.opts.null_terminated)
         {
             ret.push(Lint::UnusedSeparatorOption)
+        }
+
+        if !self.opts.no_fixups
+            && (self.opts.ping_interval.is_some() || self.opts.ping_interval_us.is_some())
+            && !self
+                .stacks
+                .left
+                .contains_overlay(OverlayDiscriminants::Pinger)
+            && !self
+                .stacks
+                .right
+                .contains_overlay(OverlayDiscriminants::Pinger)
+        {
+            ret.push(Lint::PingIntervalWithoutPinger)
         }
 
         ret

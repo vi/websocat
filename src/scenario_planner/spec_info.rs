@@ -158,6 +158,7 @@ impl Overlay {
             Overlay::WriteSplitoff => return None,
             Overlay::Defragment => Datarams,
             Overlay::Tee => Datarams,
+            Overlay::Pinger => Datarams,
         })
     }
     /// Socket type this overlay needs as an input. None means it handles both types.
@@ -187,6 +188,7 @@ impl Overlay {
             Overlay::WriteSplitoff => return None,
             Overlay::Defragment => Datarams,
             Overlay::Tee => Datarams,
+            Overlay::Pinger => Datarams,
         })
     }
 }
@@ -267,6 +269,7 @@ impl SpecifierStack {
                 Overlay::WriteSplitoff => multiconn = false,
                 Overlay::Defragment => {}
                 Overlay::Tee => {}
+                Overlay::Pinger => {}
             }
         }
 
@@ -351,6 +354,7 @@ impl SpecifierStack {
                 Overlay::WriteSplitoff => {}
                 Overlay::Defragment => {}
                 Overlay::Tee => {}
+                Overlay::Pinger => {}
             }
         }
 
