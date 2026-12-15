@@ -130,6 +130,17 @@ pub struct WebsocatArgs {
     #[arg(long, short = '0')]
     pub null_terminated: bool,
 
+    /// strict line mode: if the input ends without a separator, do not finish the message of the last line,
+    /// so a possibly incomplete line is not sent as a complete message.
+    ///
+    /// By default such a line is sent as a complete message, with a warning.
+    #[arg(long)]
+    pub strict: bool,
+
+    /// do not print a warning when sending a last line that has no separator at the end
+    #[arg(long)]
+    pub no_incomplete_line_warning: bool,
+
     /// initial target sendto address for `udp-bind:` mode.
     /// If unset, it will try to send to neutral address (unsuccessfully).
     #[arg(long)]
