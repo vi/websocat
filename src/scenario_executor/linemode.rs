@@ -30,6 +30,10 @@ struct ReadLineChunks {
     separator_bytes_in_a_row: usize,
     /// Offset. Relevant when one inner read leads to multiple returned frames.
     offset: usize,
+    /// Last returned chunk was a non-final one, i.e. the message is not finished yet
+    unfinished_message: bool,
+    /// Inner stream has already returned EOF
+    eof: bool,
 }
 
 impl ReadLineChunks {
@@ -42,6 +46,8 @@ impl ReadLineChunks {
             unprocessed_bytes: 0,
             separator_bytes_in_a_row: 0,
             offset: 0,
+            unfinished_message: false,
+            eof: false,
         }
     }
 }
@@ -56,6 +62,12 @@ impl PacketRead for ReadLineChunks {
         assert!(this.separator_n < buf.len());
 
         if this.unprocessed_bytes == 0 {
+            if this.eof {
+                return Poll::Ready(Ok(PacketReadResult {
+                    flags: BufferFlag::Eof.into(),
+                    buffer_subset: 0..0,
+                }));
+            }
             assert!(this.separator_bytes_in_a_row < this.separator_n);
 
             // if there is unfinished possible separator in the middle,
@@ -69,6 +81,16 @@ impl PacketRead for ReadLineChunks {
             ready!(tokio::io::AsyncRead::poll_read(sr, cx, &mut rb))?;
             this.unprocessed_bytes = rb.filled().len();
             if this.unprocessed_bytes == 0 {
+                this.eof = true;
+                if this.unfinished_message {
+                    // The last line has no separator at the end.
+                    // Finish its message instead of leaving it incomplete.
+                    this.unfinished_message = false;
+                    return Poll::Ready(Ok(PacketReadResult {
+                        flags: BufferFlag::Text.into(),
+                        buffer_subset: 0..0,
+                    }));
+                }
                 return Poll::Ready(Ok(PacketReadResult {
                     flags: BufferFlag::Eof.into(),
                     buffer_subset: 0..0,
@@ -99,6 +121,7 @@ impl PacketRead for ReadLineChunks {
                         buffer_subset: chunk_start..chunk_end,
                     }));
                     this.separator_bytes_in_a_row = 0;
+                    this.unfinished_message = false;
                     return ret;
                 }
             } else {
@@ -108,6 +131,7 @@ impl PacketRead for ReadLineChunks {
             }
         }
 
+        this.unfinished_message = true;
         Poll::Ready(Ok(PacketReadResult {
             flags: BufferFlag::Text | BufferFlag::NonFinalChunk,
             buffer_subset: chunk_start..chunk_end,
