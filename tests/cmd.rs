@@ -15,6 +15,25 @@ fn trivial() {
     assert.code(0).stdout("12345");
 }
 
+#[test]
+fn logs_go_to_stderr() {
+    let mut cmd = cargo_bin_cmd!("websocat");
+    let assert = cmd
+        .env_remove("RUST_LOG")
+        .args(["-t", "lines:stdio:", "mirror:"])
+        .write_stdin("abc")
+        .timeout(std::time::Duration::from_secs(10))
+        .assert()
+        .code(0)
+        .stdout("abc\n");
+    let stderr = String::from_utf8_lossy(&assert.get_output().stderr);
+    assert!(stderr.contains("WARN"), "{stderr}");
+    assert!(
+        stderr.contains("Sending possibly incomplete line."),
+        "{stderr}"
+    );
+}
+
 #[cfg(feature = "online_tests")]
 #[test]
 fn simple_roundtrip() {
