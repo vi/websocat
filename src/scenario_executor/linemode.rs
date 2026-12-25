@@ -6,7 +6,7 @@ use std::{
 
 use rhai::{Dynamic, Engine, NativeCallContext};
 use tokio::io::ReadBuf;
-use tracing::debug;
+use tracing::{debug, warn};
 
 use crate::scenario_executor::utils1::{ExtractHandleOrFail, HandleExt, IsControlFrame, SimpleErr};
 
@@ -23,6 +23,10 @@ struct ReadLineChunks {
     separator: u8,
     separator_n: usize,
     inline: bool,
+    /// Do not finish the message of a last line that has no separator at the end
+    strict: bool,
+    /// Do not warn when finishing the message of such a line
+    no_incomplete_line_warning: bool,
 
     /// Bytes read from the inner stream, but not yet scanned
     unprocessed_bytes: usize,
@@ -30,18 +34,33 @@ struct ReadLineChunks {
     separator_bytes_in_a_row: usize,
     /// Offset. Relevant when one inner read leads to multiple returned frames.
     offset: usize,
+    /// Last returned chunk was a non-final one, i.e. the message is not finished yet
+    unfinished_message: bool,
+    /// Inner stream has already returned EOF
+    eof: bool,
 }
 
 impl ReadLineChunks {
-    pub fn new(inner: StreamRead, separator: u8, separator_n: usize, inline: bool) -> Self {
+    pub fn new(
+        inner: StreamRead,
+        separator: u8,
+        separator_n: usize,
+        inline: bool,
+        strict: bool,
+        no_incomplete_line_warning: bool,
+    ) -> Self {
         Self {
             inner,
             separator,
             separator_n,
             inline,
+            strict,
+            no_incomplete_line_warning,
             unprocessed_bytes: 0,
             separator_bytes_in_a_row: 0,
             offset: 0,
+            unfinished_message: false,
+            eof: false,
         }
     }
 }
@@ -56,6 +75,12 @@ impl PacketRead for ReadLineChunks {
         assert!(this.separator_n < buf.len());
 
         if this.unprocessed_bytes == 0 {
+            if this.eof {
+                return Poll::Ready(Ok(PacketReadResult {
+                    flags: BufferFlag::Eof.into(),
+                    buffer_subset: 0..0,
+                }));
+            }
             assert!(this.separator_bytes_in_a_row < this.separator_n);
 
             // if there is unfinished possible separator in the middle,
@@ -69,6 +94,20 @@ impl PacketRead for ReadLineChunks {
             ready!(tokio::io::AsyncRead::poll_read(sr, cx, &mut rb))?;
             this.unprocessed_bytes = rb.filled().len();
             if this.unprocessed_bytes == 0 {
+                this.eof = true;
+                if this.unfinished_message && !this.strict {
+                    // The last line has no separator at the end.
+                    // Finish its message instead of leaving it incomplete
+                    // (strict mode leaves it unfinished on purpose).
+                    if !this.no_incomplete_line_warning {
+                        warn!("Sending possibly incomplete line.");
+                    }
+                    this.unfinished_message = false;
+                    return Poll::Ready(Ok(PacketReadResult {
+                        flags: BufferFlag::Text.into(),
+                        buffer_subset: 0..0,
+                    }));
+                }
                 return Poll::Ready(Ok(PacketReadResult {
                     flags: BufferFlag::Eof.into(),
                     buffer_subset: 0..0,
@@ -99,6 +138,7 @@ impl PacketRead for ReadLineChunks {
                         buffer_subset: chunk_start..chunk_end,
                     }));
                     this.separator_bytes_in_a_row = 0;
+                    this.unfinished_message = false;
                     return ret;
                 }
             } else {
@@ -108,6 +148,7 @@ impl PacketRead for ReadLineChunks {
             }
         }
 
+        this.unfinished_message = true;
         Poll::Ready(Ok(PacketReadResult {
             flags: BufferFlag::Text | BufferFlag::NonFinalChunk,
             buffer_subset: chunk_start..chunk_end,
@@ -316,6 +357,16 @@ fn line_chunks(
         //@ When framing messages, preserve separators as a part of the content at the end of each message.
         #[serde(default)]
         inline: bool,
+
+        //@ If the input ends without a separator, do not finish the message of the last line,
+        //@ so a possibly incomplete line is not delivered as a complete message.
+        //@ By default such a line is sent as a complete message, with a warning.
+        #[serde(default)]
+        strict: bool,
+
+        //@ Do not print a warning when sending a last line that has no separator at the end.
+        #[serde(default)]
+        no_incomplete_line_warning: bool,
     }
     let opts: LineChunksOpts = rhai::serde::from_dynamic(&opts)?;
 
@@ -336,7 +387,14 @@ fn line_chunks(
 
     if let Some(r) = x.read {
         wrapped.read = Some(DatagramRead {
-            src: Box::pin(ReadLineChunks::new(r, separator, separator_n, opts.inline)),
+            src: Box::pin(ReadLineChunks::new(
+                r,
+                separator,
+                separator_n,
+                opts.inline,
+                opts.strict,
+                opts.no_incomplete_line_warning,
+            )),
         })
     }
 

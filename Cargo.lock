@@ -1632,9 +1632,9 @@ dependencies = [
 
 [[package]]
 name = "tokio-io-mock-fork"
-version = "0.1.0"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bb9cda779beff276c73daedbdef252a87bafcc2286335f65889b5a08909e75df"
+checksum = "466256fd9d53bdd0cf8a611c8cb87f6e3268a2d6af5e7e47aef2d1303c385975"
 dependencies = [
  "futures-core",
  "hex",

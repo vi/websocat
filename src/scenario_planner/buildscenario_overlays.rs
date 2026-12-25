@@ -39,6 +39,12 @@ impl Overlay {
                 if env.opts.separator_inline {
                     oo.push_str("inline: true,");
                 }
+                if env.opts.strict {
+                    oo.push_str("strict: true,");
+                }
+                if env.opts.no_incomplete_line_warning {
+                    oo.push_str("no_incomplete_line_warning: true,");
+                }
                 env.printer.print_line(&format!(
                     "let {varnam} = line_chunks(#{{{oo}}}, {inner_var});"
                 ));

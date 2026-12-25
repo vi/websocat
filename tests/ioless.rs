@@ -144,6 +144,12 @@ t!(line6, r#"-ut  --lengthprefixed-skip-read-direction  --separator-n 2
                                                 mock_stream_socket:'R ab\n\ncde\n|R \n|R QWE\n| R \nRTY\n\n| R \n\n\n\n| R \n\n+\n\n'
                                                 lengthprefixed:mock_stream_socket:'W \0\0\0\x02ab|W \0\0\0\x03cde|W \0\0\0\x03QWE| W \0\0\0\x03RTY| W \0\0\0\0| W \0\0\0\0| W \0\0\0\0| W \0\0\0\x01+'"#);
 
+t!(line_eof1, r#"-ut mock_stream_socket:'R abc' ws-lowlevel-server:mock_stream_socket:'W \x01\x03abc\x80\x00\x88\x00'"#);
+t!(line_eof2, r#"-ut  --lengthprefixed-skip-read-direction mock_stream_socket:'R ab\ncd' lengthprefixed:mock_stream_socket:'W \0\0\0\x02ab|W \0\0\0\x02cd'"#);
+t!(line_eof3, r#"-ut --no-incomplete-line-warning mock_stream_socket:'R abc' ws-lowlevel-server:mock_stream_socket:'W \x01\x03abc\x80\x00\x88\x00'"#);
+t!(line_eof_strict1, r#"-ut --strict mock_stream_socket:'R abc' ws-lowlevel-server:mock_stream_socket:'W \x01\x03abc\x88\x00'"#);
+t!(line_eof_strict2, r#"-ut --strict --lengthprefixed-skip-read-direction mock_stream_socket:'R ab\ncd' lengthprefixed:mock_stream_socket:'W \0\0\0\x02ab'"#);
+
 t!(linew1, r#"-ut 
                     chunks:mock_stream_socket:'R abc|R def\n|R \nQWE\n\n'
                     mock_stream_socket:'W abc\n|W def \n|W QWE  \n'"#);
