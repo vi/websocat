@@ -814,6 +814,15 @@ impl SpecifierStack {
     }
 }
 
+// Note: unit tests here is not how tests should typically be done in Websocat4.
+// If possible, tests should check user-visible behaviour and mostly use the same CLI as user might use, i.e. be one of the thing like in `tests/`.
+// io-less tests is preferred to ioful test, which is preferred to cmd-based test.
+//
+// Here are relatively simple things - how ports and URLs are parsed, there is no algorithm there, just appropriate usage of a library feature.
+// It is unlikely that such thing needs extended, narrow tests.
+// Contrast with unit tests in `src/composed_cli.rs` - there is an ad-hoc shift-reduce parser there, and it warrants personalized unit tests.
+//
+// TODO: maybe migrate the tests to `tests/ioless.rs`, maybe migrade this comment somewhere to `doc/principles.md`.
 #[cfg(test)]
 mod tests {
     use super::super::types::{SpecifierPosition, SpecifierStack};
