@@ -58,7 +58,12 @@ impl PacketRead for SeqpacketSendAdapter {
         cx: &mut std::task::Context<'_>,
         buf: &mut [u8],
     ) -> Poll<std::io::Result<PacketReadResult>> {
-        let size = std::task::ready!(self.s.0.poll_recv(cx, buf))?;
+        let info = std::task::ready!(self.s.0.poll_recv(cx, buf))?;
+        if (info.truncated()) {
+            error!("incoming seqpacket message truncated");
+            return Poll::Ready(Err(ErrorKind::InvalidData.into()));
+        }
+        let size = info.bytes_read();
 
         let mut flags = if self.text {
             BufferFlag::Text.into()
