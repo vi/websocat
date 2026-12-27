@@ -209,6 +209,12 @@ impl Read for Line2PacketWrapper {
     fn read(&mut self, buf: &mut [u8]) -> Result<usize, IoError> {
         //eprint!("ql={} ", self.queue.len());
         if self.eof {
+            if self.allow_incomplete_lines && !self.queue.is_empty() {
+                let bl = self.queue.len();
+                if let Some(nn) = self.deliver_the_line(buf, bl) {
+                    return Ok(nn);
+                }
+            }
             return Ok(0);
         }
 
@@ -356,5 +362,13 @@ mod tests {
         let expected = vec![b"ab\n".to_vec(), b"cd\n".to_vec()];
         assert_eq!(messages(&[b"ab\ncd\n"], true, false), expected);
         assert_eq!(messages(&[b"ab", b"\ncd\n"], true, false), expected);
+    }
+
+    #[test]
+    fn line2msg_long_incomplete_last_line() {
+        let a: &'static [u8] = &[b'a'; 40];
+        let b: &'static [u8] = &[b'b'; 40];
+        let got: Vec<u8> = messages(&[a, b], false, false).concat();
+        assert_eq!(got, [a, b].concat());
     }
 }
