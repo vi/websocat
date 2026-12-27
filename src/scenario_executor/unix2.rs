@@ -58,7 +58,9 @@ impl PacketRead for SeqpacketSendAdapter {
         cx: &mut std::task::Context<'_>,
         buf: &mut [u8],
     ) -> Poll<std::io::Result<PacketReadResult>> {
-        let info = std::task::ready!(self.s.0.poll_recv(cx, buf))?;
+        let mut ab = [0u8; 32];
+        let (info, ar) = std::task::ready!(self.s.0.poll_recv_with_ancillary(cx, buf, &mut ab))?;
+
         if info.truncated() {
             error!("incoming seqpacket message truncated");
             return Poll::Ready(Err(ErrorKind::InvalidData.into()));
@@ -71,10 +73,23 @@ impl PacketRead for SeqpacketSendAdapter {
             BufferFlags::default()
         };
 
-        // FIXME: discriminate zero-length datagrams from EOFs
+        let mut there_is_timestamp_message = false;
+        for am in ar.into_messages() {
+            if matches!(
+                am,
+                tokio_seqpacket::ancillary::OwnedAncillaryMessage::Other(..)
+            ) {
+                there_is_timestamp_message = true;
+            }
+        }
 
         if size == 0 {
-            flags |= BufferFlag::Eof;
+            if there_is_timestamp_message {
+                debug!("Received a zero-sized SEQPACKET message that is not a EOF")
+            } else {
+                debug!("Received a zero-sized read from a SEQPACKET socket, considering it a EOF");
+                flags |= BufferFlag::Eof;
+            }
         }
 
         Poll::Ready(Ok(PacketReadResult {
@@ -132,6 +147,23 @@ const fn default_max_send_datagram_size() -> usize {
     1048576
 }
 
+/// Set SO_TIMESTAMP so we can use https://stackoverflow.com/a/76077458 trick to discern EOFs and zero-length messages
+#[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd"))]
+fn seqpacket_set_so_timestamp(s: &tokio_seqpacket::UnixSeqpacket) {
+    unsafe {
+        let payload: libc::c_int = 1;
+        let payload = std::ptr::addr_of!(payload).cast();
+        libc::setsockopt(
+            s.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_TIMESTAMP,
+            payload,
+            std::mem::size_of::<libc::c_int>() as libc::socklen_t,
+        );
+    }
+    // If SO_TIMESTAMP call failed or ineffective we lose the zero-length message detection, but the rest of SEQPACKET support should keep working
+}
+
 #[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd"))]
 //@ Connect to a SOCK_SEQPACKET UNIX stream socket
 fn connect_seqpacket(
@@ -173,6 +205,8 @@ fn connect_seqpacket(
     Ok(async move {
         debug!("node started");
         let s = tokio_seqpacket::UnixSeqpacket::connect(path).await?;
+
+        seqpacket_set_so_timestamp(&s);
 
         #[allow(unused_assignments)]
         let mut fd = None;
@@ -306,6 +340,8 @@ fn listen_seqpacket(
             match l.accept().await {
                 Ok(s) => {
                     let newspan = debug_span!("seqpacket_accept", i);
+
+                    seqpacket_set_so_timestamp(&s);
 
                     let fd = Some(
                         // Safety: may be unsound, as it exposes raw FDs to end-user-specifiable scenarios
