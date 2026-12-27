@@ -1,6 +1,6 @@
 use std::{net::SocketAddr, pin::Pin, task::Poll};
 
-use rand::{RngCore, SeedableRng};
+use rand::{Rng, SeedableRng};
 use rhai::{Dynamic, Engine, FnPtr, NativeCallContext};
 use tokio::io::AsyncRead;
 use tracing::{debug, debug_span, Instrument};
@@ -62,7 +62,7 @@ fn lookup_host(
 
 struct RandomReader<R>(R);
 
-impl<R: RngCore + Unpin> AsyncRead for RandomReader<R> {
+impl<R: Rng + Unpin> AsyncRead for RandomReader<R> {
     fn poll_read(
         self: std::pin::Pin<&mut Self>,
         _cx: &mut std::task::Context<'_>,
