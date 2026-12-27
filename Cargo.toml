@@ -16,7 +16,7 @@ anyhow = "1.0.75"
 base64 = "0.23"
 bytes = "1.5.0"
 clap = { version = "4.5.9", default-features = false, features = ["help", "usage", "std", "derive", "error-context"] }
-clap_lex = "0.7.2"
+clap_lex = "1.1"
 flagset = "0.4.4"
 futures = "0.3.28"
 hex = "0.4.3"
@@ -27,9 +27,9 @@ hyper-util = { version = "0.1.5", features = ["tokio"] }
 lru = "0.19.0"
 native-tls = { version = "0.2.12", features = [], optional=true }
 pin-project = "1.1.5"
-rand = "0.9"
-rand_chacha = "0.9"
-rand_pcg = "0.9"
+rand = "0.10"
+rand_chacha = "0.10"
+rand_pcg = "0.10"
 rhai = { version = "1.16.2", features = ["serde", "internals", "sync", "no_custom_syntax", "no_float", "no_time", "no_module"] }
 serde = { version = "1.0.188", features = ["derive"] }
 sha1 = "0.11"

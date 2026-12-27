@@ -6,7 +6,7 @@ use std::{
 
 use bytes::BytesMut;
 use pin_project::pin_project;
-use rand::{Rng, SeedableRng};
+use rand::{RngExt, SeedableRng};
 use rhai::{Dynamic, Engine, NativeCallContext};
 use tinyvec::ArrayVec;
 use tokio::io::ReadBuf;

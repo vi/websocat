@@ -5,7 +5,7 @@ use futures::FutureExt;
 use http::{header, Response, StatusCode};
 use hyper::client::conn::http1::{Connection, SendRequest};
 use hyper_util::rt::TokioIo;
-use rand::{Rng, SeedableRng};
+use rand::{RngExt, SeedableRng};
 use rhai::{Dynamic, Engine, FnPtr, NativeCallContext};
 use sha1::{Digest, Sha1};
 use std::pin::Pin;

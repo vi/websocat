@@ -14,7 +14,7 @@ pub type Task = Pin<Box<dyn Future<Output = anyhow::Result<()>> + Send>>;
 pub type Hangup = Pin<Box<dyn Future<Output = ()> + Send>>;
 
 pub type DiagnosticOutput = Box<dyn std::io::Write + Send>;
-pub type RandomnessSource = Box<dyn rand::RngCore + Send>;
+pub type RandomnessSource = Box<dyn rand::Rng + Send>;
 
 pub struct StreamRead {
     pub reader: Pin<Box<dyn AsyncRead + Send>>,

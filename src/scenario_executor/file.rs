@@ -6,7 +6,7 @@ use std::{
     time::SystemTime,
 };
 
-use rand::Rng;
+use rand::RngExt;
 use rhai::{Dynamic, Engine, FnPtr, NativeCallContext};
 use tokio::{
     fs::OpenOptions,

@@ -122,7 +122,7 @@ where
     let prng = if let Some(seed) = global_args.random_seed {
         rand_chacha::ChaCha12Rng::seed_from_u64(seed)
     } else {
-        rand_chacha::ChaCha12Rng::from_os_rng()
+        rand::make_rng()
     };
 
     let ctx = load_scenario(
