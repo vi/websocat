@@ -69,6 +69,27 @@ t_p!(lpping_max, r#"-b --ping-interval 1 --max-sent-pings 2 --lengthprefixed-inc
 t_p!(lpping_between_data, r#"-b --ping-interval 1 --lengthprefixed-include-control chunks:mock_stream_socket:'R ABC|T1500|R DEF' pinger:lengthprefixed:mock_stream_socket:'W \0\0\0\x03ABC|W \x80\0\0\x0d\x09\0\0\0\0\0\0\0\x01\0\0\0\0|W \0\0\0\x03DEF|W \x80\0\0\x01\x08'"#);
 t_p_stderr!(lpping_rtt, r#"-b --ping-interval 1 --max-sent-pings 1 --print-ping-rtts --lengthprefixed-include-control mock_stream_socket:'T1500' pinger:lengthprefixed:mock_stream_socket:'W \x80\0\0\x0d\x09\0\0\0\0\0\0\0\x01\0\0\0\0|R \x80\0\0\x0d\x0a\0\0\0\0\0\0\0\x01\0\0\0\0|W \x80\0\0\x01\x08'"#, "RTT 0.000000 s");
 
+#[tokio::test]
+async fn pinger_insertion() {
+    for (args, pingers) in [
+        ("ws-l:127.0.0.1:1235 ws://127.0.0.1:1234/", 2),
+        // an explicit `pinger:` is only on the side it was specified for
+        ("ws-l:127.0.0.1:1235 pinger:ws://127.0.0.1:1234/", 1),
+        ("- - --tee ws://127.0.0.1:1234/", 1),
+        ("- - --filter ws://127.0.0.1:1234/", 1),
+        ("- ws://127.0.0.1:1234/ --write-splitoff writefile:x", 1),
+    ] {
+        let out = websocat::test_utils::run_websocat(&format!(
+            "-b --dump-spec --ping-interval 1 {args}"
+        ))
+        .await;
+        let out = String::from_utf8_lossy(&out);
+        assert_eq!(out.matches("= pinger(").count(), pingers, "{args}: {out}");
+        assert!(!out.contains("warning:"), "{args}: {out}");
+    }
+}
+t_p_stderr!(lint_ping_interval_without_pinger, r#"-b --dump-spec --ping-interval 1 - -"#, "to send pings");
+
 t!(exitoneof_unfinished_write1, r#"-bn -E ws-lowlevel-client:mock_stream_socket:'R \x82\x03ABC|T500' write-splitoff:mock_stream_socket:'T50' --write-splitoff-omit-shutdown --write-splitoff=mock_stream_socket:'W AB|T200|W C'"#);
 t!(exitoneof_unfinished_write2, r#"-tn -E ws-lowlevel-client:mock_stream_socket:'R \x81\x03ABC|T500' write-splitoff:mock_stream_socket:'T50' --write-splitoff-omit-shutdown --write-splitoff=mock_stream_socket:'W AB|T200|W C\n'"#);
 

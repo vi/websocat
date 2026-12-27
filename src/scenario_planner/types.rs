@@ -263,7 +263,8 @@ pub enum Overlay {
     //@ Periodically send pings (e.g. WebSocket pings) to the underlying datagram socket.
     //@ Interval is taken from --ping-interval or --ping-interval-us CLI argument.
     //@
-    //@ Automatically inserted after WebSocket framing when --ping-interval or --ping-interval-us is specified.
+    //@ Automatically inserted after WebSocket framing when --ping-interval or --ping-interval-us is specified,
+    //@ unless `pinger:` is already used explicitly somewhere.
     Pinger,
 }
 

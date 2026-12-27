@@ -73,14 +73,7 @@ impl WebsocatInvocation {
 
         if !self.opts.no_fixups
             && (self.opts.ping_interval.is_some() || self.opts.ping_interval_us.is_some())
-            && !self
-                .stacks
-                .left
-                .contains_overlay(OverlayDiscriminants::Pinger)
-            && !self
-                .stacks
-                .right
-                .contains_overlay(OverlayDiscriminants::Pinger)
+            && !self.stacks.uses_overlay(OverlayDiscriminants::Pinger)
         {
             ret.push(Lint::PingIntervalWithoutPinger)
         }

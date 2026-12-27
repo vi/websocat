@@ -25,7 +25,9 @@ impl WebsocatInvocation {
             .apply_to_all(|x| x.maybe_splitup_ws_u_overlay(&self.opts))?;
         self.stacks
             .apply_to_all(|x| x.maybe_splitup_server_ws_endpoint())?;
-        if self.opts.ping_interval.is_some() || self.opts.ping_interval_us.is_some() {
+        if (self.opts.ping_interval.is_some() || self.opts.ping_interval_us.is_some())
+            && !self.stacks.uses_overlay(OverlayDiscriminants::Pinger)
+        {
             self.stacks
                 .apply_to_all(|x| x.insert_pinger_after_ws_framer())?;
         }
@@ -103,13 +105,18 @@ impl WebsocatInvocationStacks {
         Ok(())
     }
 
-    fn check_if_any_stack(&self, f: fn(&SpecifierStack) -> bool) -> bool {
+    fn check_if_any_stack(&self, f: impl Fn(&SpecifierStack) -> bool + Copy) -> bool {
         f(&self.left)
             || f(&self.right)
             || self.write_splitoff.iter().any(f)
             || self.filter.iter().any(f)
             || self.filter_reverse.iter().any(f)
             || self.tee.iter().any(f)
+    }
+
+    /// Check for an overlay anywhere in the invocation, including in `--tee`, `--filter` or `--write-splitoff`
+    pub(super) fn uses_overlay(&self, x: OverlayDiscriminants) -> bool {
+        self.check_if_any_stack(|s| s.contains_overlay_nested(x))
     }
 }
 impl WebsocatInvocation {
@@ -497,9 +504,7 @@ impl SpecifierStack {
         else {
             return Ok(());
         };
-        if !matches!(self.overlays.get(i + 1), Some(Overlay::Pinger)) {
-            self.overlays.insert(i + 1, Overlay::Pinger);
-        }
+        self.overlays.insert(i + 1, Overlay::Pinger);
         Ok(())
     }
 
