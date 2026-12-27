@@ -34,6 +34,19 @@ impl SharedCursor {
 }
 
 pub async fn test_websocat(s: &str) {
+    run_websocat(s).await;
+}
+
+/// Like [`test_websocat`], but also check that diagnostic output contains `expected`.
+pub async fn test_websocat_stderr(s: &str, expected: &str) {
+    let stderr = String::from_utf8_lossy(&run_websocat(s).await).into_owned();
+    assert!(
+        stderr.contains(expected),
+        "expected {expected:?} in diagnostic output, got {stderr:?}"
+    );
+}
+
+async fn run_websocat(s: &str) -> Vec<u8> {
     let mut argv: Vec<OsString> = vec!["websocat".into()];
     argv.extend(shlex::split(s).unwrap().into_iter().map(|x| x.into()));
 
@@ -51,6 +64,7 @@ pub async fn test_websocat(s: &str) {
     }
 
     assert!(ret.is_ok());
+    stderr.content()
 }
 
 pub async fn test_two_websocats(s1: &str, s2: &str, wait_ms: u64) {
@@ -185,6 +199,15 @@ macro_rules! t {
         #[tokio::test]
         async fn $n() {
             websocat::test_utils::test_websocat($x).await;
+        }
+    };
+}
+#[macro_export]
+macro_rules! t_p_stderr {
+    ($n:ident, $x:literal, $e:literal $(,)?) => {
+        #[tokio::test(start_paused = true)]
+        async fn $n() {
+            websocat::test_utils::test_websocat_stderr($x, $e).await;
         }
     };
 }
