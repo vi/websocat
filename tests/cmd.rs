@@ -1,10 +1,6 @@
 #![cfg(feature = "ioful_tests")]
 use assert_cmd::Command;
 use assert_cmd::cargo::cargo_bin_cmd;
-#[expect(
-    deprecated,
-    reason = "cargo_bin is deprecated, cargo_bin! is not, `use` does not differenciate them"
-)]
 use assert_cmd::cargo::cargo_bin;
 
 /// Gives the listener in background some time to start.

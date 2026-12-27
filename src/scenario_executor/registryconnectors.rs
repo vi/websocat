@@ -43,8 +43,8 @@ fn connect_registry_stream(
     Ok(async move {
         debug!("node started");
 
-        let (r1, w1) = tokio::io::simplex(max_buf_size);
-        let (r2, w2) = tokio::io::simplex(max_buf_size);
+        let (w1, r1) = tokio_util::io::simplex::new(max_buf_size);
+        let (w2, r2) = tokio_util::io::simplex::new(max_buf_size);
 
         let s1 = StreamSocket {
             read: Some(StreamRead {

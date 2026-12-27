@@ -26,7 +26,7 @@ impl ExitCodeTracker {
     pub fn set(&self, code: i32) {
         if let Ok(old) = self
             .0
-            .fetch_update(Relaxed, Relaxed, |old| Some(old.max(code)))
+            .try_update(Relaxed, Relaxed, |old| Some(old.max(code)))
         {
             if code < old {
                 debug!("Leaving exit code on {old} despite of attempt to set it to {code}");

@@ -458,7 +458,7 @@ fn bytemirror_socket(opts: Dynamic) -> RhResult<Handle<StreamSocket>> {
 
     let max_buf_size = opts.max_buf_size;
 
-    let (r, w) = tokio::io::simplex(max_buf_size);
+    let (w, r) = tokio_util::io::simplex::new(max_buf_size);
 
     let s = StreamSocket {
         read: Some(StreamRead {

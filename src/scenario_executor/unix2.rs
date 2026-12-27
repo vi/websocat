@@ -59,7 +59,7 @@ impl PacketRead for SeqpacketSendAdapter {
         buf: &mut [u8],
     ) -> Poll<std::io::Result<PacketReadResult>> {
         let info = std::task::ready!(self.s.0.poll_recv(cx, buf))?;
-        if (info.truncated()) {
+        if info.truncated() {
             error!("incoming seqpacket message truncated");
             return Poll::Ready(Err(ErrorKind::InvalidData.into()));
         }
@@ -442,7 +442,7 @@ impl MyAsyncFd {
                 true
             }
         };
-        let inner = match AsyncFd::try_new(FileDesc::from_raw_fd(fd)) {
+        let inner = match AsyncFd::register(FileDesc::from_raw_fd(fd)) {
             Ok(x) => MyAsyncFdWay::Proper(x),
             Err(e) => {
                 if force {

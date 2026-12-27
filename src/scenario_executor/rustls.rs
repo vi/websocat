@@ -92,6 +92,7 @@ fn tls_client_connector(_ctx: NativeCallContext, opts: Dynamic) -> RhResult<Arc<
     let mut root_cert_store = rustls::RootCertStore::empty();
     root_cert_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
 
+    #[allow(deprecated, reason="https://github.com/rustls/rustls/issues/3561")]
     let mut config = if opts.danger_accept_invalid_certs && opts.danger_accept_invalid_hostnames {
         rustls::ClientConfig::builder()
             .dangerous()

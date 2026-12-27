@@ -477,8 +477,15 @@ impl TcpStreamOptions {
             s.set_nodelay(v)?;
         }
         if let Some(v) = self.linger_s {
-            debug!("Setting SO_LINGER");
-            s.set_linger(Some(Duration::from_secs(v.into())))?;
+            if v == 0 {
+                debug!("Setting zero SO_LINGER");
+                s.set_zero_linger()?;
+            } else {
+                warn!("Setting non-zero SO_LINGER, which is not recommended");
+                #[allow(deprecated, reason="User is warned that this is a bad idea")]
+                s.set_linger(Some(Duration::from_secs(v.into())))?;
+            }
+            
         }
         if !v6 {
             if let Some(v) = self.ttl {
