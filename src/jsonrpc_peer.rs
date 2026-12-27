@@ -64,7 +64,7 @@ impl Read for JsonRpcWrapper {
         for &c in b[..n].iter() {
             match s {
                 PS::BeforeMethodName => {
-                    if c == b' ' || c == b'\t' || c == b'\n' {
+                    if c == b' ' || c == b'\t' || c == b'\r' || c == b'\n' {
                         // ignore
                     } else {
                         method.push(c);
@@ -72,14 +72,14 @@ impl Read for JsonRpcWrapper {
                     }
                 }
                 PS::InsideMethodName => {
-                    if c == b' ' || c == b'\t' || c == b'\n' {
+                    if c == b' ' || c == b'\t' || c == b'\r' || c == b'\n' {
                         s = PS::AfterMethodName;
                     } else {
                         method.push(c);
                     }
                 }
                 PS::AfterMethodName => {
-                    if c == b' ' || c == b'\t' || c == b'\n' {
+                    if c == b' ' || c == b'\t' || c == b'\r' || c == b'\n' {
                         // ignore
                     } else {
                         params.push(c);
@@ -129,3 +129,27 @@ impl Read for JsonRpcWrapper {
     }
 }
 impl AsyncRead for JsonRpcWrapper {}
+
+#[cfg(test)]
+mod tests {
+    use super::JsonRpcWrapper;
+    use std::io::Read;
+
+    fn convert(input: &'static [u8]) -> String {
+        let mut w = JsonRpcWrapper(Box::new(std::io::Cursor::new(input)), 1, false);
+        let mut buf = [0u8; 256];
+        let n = w.read(&mut buf).unwrap();
+        String::from_utf8(buf[..n].to_vec()).unwrap()
+    }
+
+    #[test]
+    fn jsonrpc_crlf_line_endings() {
+        let expected = "{\"jsonrpc\":\"2.0\",\"id\":1, \"method\":\"ping\", \"params\":[]}\n";
+        assert_eq!(convert(b"ping\n"), expected);
+        assert_eq!(convert(b"ping\r\n"), expected);
+        assert_eq!(
+            convert(b"add\r\n[1,2]\r\n"),
+            "{\"jsonrpc\":\"2.0\",\"id\":1, \"method\":\"add\", \"params\":[1,2]}\n"
+        );
+    }
+}
