@@ -103,7 +103,22 @@ impl Read for JsonRpcWrapper {
         let _ = bb.write_all(format!("{}", self.1).as_bytes());
         self.1 += 1;
         let _ = bb.write_all(b", \"method\":\"");
-        let _ = bb.write_all(&method);
+        for c in method {
+            match c {
+                b'"' => {
+                    let _ = bb.write_all(b"\\\"");
+                }
+                b'\\' => {
+                    let _ = bb.write_all(b"\\\\");
+                }
+                0..=0x1f => {
+                    let _ = write!(bb, "\\u{:04x}", c);
+                }
+                _ => {
+                    let _ = bb.write_all(&[c]);
+                }
+            }
+        }
         let _ = bb.write_all(b"\", \"params\":");
         let needs_brackets = params.is_empty() || params[0] != b'{' && params[0] != b'[';
         if !params.is_empty() && params[params.len() - 1] == b'\n' {
@@ -140,6 +155,14 @@ mod tests {
         let mut buf = [0u8; 256];
         let n = w.read(&mut buf).unwrap();
         String::from_utf8(buf[..n].to_vec()).unwrap()
+    }
+
+    #[test]
+    fn jsonrpc_escapes_method_name() {
+        assert_eq!(
+            convert(b"say\"hello\\world\x01\n"),
+            "{\"jsonrpc\":\"2.0\",\"id\":1, \"method\":\"say\\\"hello\\\\world\\u0001\", \"params\":[]}\n"
+        );
     }
 
     #[test]
