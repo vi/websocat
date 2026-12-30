@@ -23,6 +23,7 @@ use crate::{
 
 use clap::Parser;
 
+/// `init_logging` is called once, after command line arguments are parsed, but before anything can be logged.
 pub async fn websocat_main<I, T, D>(
     argv: I,
     mut diagnostic_output: D,
@@ -30,6 +31,7 @@ pub async fn websocat_main<I, T, D>(
     allow_stdout: bool,
     registry: Registry,
     exit_code: ExitCodeTracker,
+    init_logging: impl FnOnce(&WebsocatGlobalArgs),
 ) -> anyhow::Result<()>
 where
     I: IntoIterator<Item = T>,
@@ -65,6 +67,7 @@ where
             return Ok(());
         }
         global_args.hoover(&args)?;
+        init_logging(&global_args);
 
         if let Some(scenario_filename) = global_args.scenario {
             if compose_mode {
@@ -96,13 +99,17 @@ where
             return Ok(());
         }
 
+        // `--quiet` or `--debug` may be in the last block, but building of the first one can already log something
+        composed.hoover(&mut global_args)?;
+        init_logging(&global_args);
+
         let mut idgen = IdentifierGenerator::new();
         let mut printer = ScenarioPrinter::new();
 
         composed.print(
             &mut printer,
             &mut idgen,
-            &mut global_args,
+            &global_args,
             &mut diagnostic_output,
         )?;
 
@@ -158,7 +165,9 @@ impl WebsocatInvocation {
         }
 
         if !args.binary && !args.text {
-            writeln!(diagnostic_output, "Using --binary mode by default")?;
+            if !args.quiet {
+                writeln!(diagnostic_output, "Using --binary mode by default")?;
+            }
             args.binary = true;
         }
         if args.server {
@@ -219,7 +228,7 @@ impl WebsocatInvocation {
     where
         D: std::io::Write + Send + 'static,
     {
-        if !self.opts.no_lints {
+        if !self.opts.no_lints && !self.opts.quiet {
             for lint in self.lints() {
                 writeln!(diagnostic_output, "warning: {lint}")?;
             }
@@ -229,7 +238,7 @@ impl WebsocatInvocation {
             self.patches(vars)?;
         }
 
-        if !self.opts.no_lints {
+        if !self.opts.no_lints && !self.opts.quiet {
             for lint in self.lints2() {
                 writeln!(diagnostic_output, "warning: {lint}")?;
             }
@@ -249,11 +258,21 @@ impl WebsocatInvocation {
 }
 
 impl ComposedArgument {
+    /// Collect global options from all the blocks
+    fn hoover(&self, global: &mut WebsocatGlobalArgs) -> anyhow::Result<()> {
+        match self {
+            ComposedArgument::Simple(argv) => global.hoover(&WebsocatArgs::parse_from(argv)),
+            ComposedArgument::Parallel(vec)
+            | ComposedArgument::Sequential(vec)
+            | ComposedArgument::Race(vec) => vec.iter().try_for_each(|x| x.hoover(global)),
+        }
+    }
+
     fn print<D>(
         &self,
         printer: &mut ScenarioPrinter,
         vars: &mut IdentifierGenerator,
-        global: &mut WebsocatGlobalArgs,
+        global: &WebsocatGlobalArgs,
         diagnostic_output: &mut D,
     ) -> anyhow::Result<()>
     where
@@ -261,8 +280,8 @@ impl ComposedArgument {
     {
         match self {
             ComposedArgument::Simple(argv) => {
-                let args = WebsocatArgs::parse_from(argv);
-                global.hoover(&args)?;
+                let mut args = WebsocatArgs::parse_from(argv);
+                args.quiet = global.quiet;
 
                 let mut invocation = WebsocatInvocation::from_args(args, diagnostic_output)?;
                 if invocation.prepare(diagnostic_output, vars)? {

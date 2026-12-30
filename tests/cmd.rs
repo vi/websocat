@@ -35,6 +35,128 @@ fn logs_go_to_stderr() {
     );
 }
 
+/// Run Websocat with given arguments, check its exit code and stdout, return its stderr
+fn run_for_stderr(
+    rust_log: Option<&str>,
+    args: &[&str],
+    code: i32,
+    stdout: &'static str,
+) -> String {
+    let mut cmd = cargo_bin_cmd!("websocat");
+    cmd.env_remove("RUST_LOG");
+    if let Some(x) = rust_log {
+        cmd.env("RUST_LOG", x);
+    }
+    let assert = cmd
+        .args(args)
+        .write_stdin("abc")
+        .timeout(std::time::Duration::from_secs(10))
+        .assert()
+        .code(code)
+        .stdout(stdout);
+    String::from_utf8_lossy(&assert.get_output().stderr).into_owned()
+}
+
+#[test]
+fn quiet_hides_logs() {
+    for q in ["-q", "--quiet"] {
+        let args = [q, "-t", "lines:stdio:", "mirror:"];
+        assert_eq!(run_for_stderr(None, &args, 0, "abc\n"), "");
+        assert_eq!(run_for_stderr(Some("trace"), &args, 0, "abc\n"), "");
+    }
+}
+
+#[test]
+fn quiet_compose() {
+    // the option is in the last block, but the warning is from planning of the first one
+    let first = [
+        "--compose",
+        "-b",
+        "--tls-domain=x",
+        "literal:A",
+        "stdio:",
+        ";",
+    ];
+    let args = [&first[..], &["-b", "literal:B", "stdio:"]].concat();
+    let stderr = run_for_stderr(None, &args, 0, "AB");
+    assert!(
+        stderr.contains("--tls-domain option did not affect anything"),
+        "{stderr}"
+    );
+
+    let args = [&first[..], &["-q", "-b", "literal:B", "stdio:"]].concat();
+    assert_eq!(run_for_stderr(None, &args, 0, "AB"), "");
+}
+
+#[test]
+fn quiet_keeps_startup_errors() {
+    let stderr = run_for_stderr(None, &["-q", "nosuchthing:"], 1, "");
+    assert!(stderr.contains("Unknown specifier"), "{stderr}");
+}
+
+#[test]
+fn quiet_keeps_exit_code() {
+    // Port 1 is not expected to be listened by anything
+    let args = ["-b", "tcp:127.0.0.1:1", "stdio:"];
+    let stderr = run_for_stderr(None, &args, 14, "");
+    assert!(stderr.contains("ERROR"), "{stderr}");
+    let args = [&["-q"], &args[..]].concat();
+    assert_eq!(run_for_stderr(None, &args, 14, ""), "");
+}
+
+#[test]
+fn debug_option() {
+    let args = ["-b", "--tee=devnull:", "literal:A", "stdio:"];
+    assert_eq!(run_for_stderr(None, &args, 0, "A"), "");
+
+    let args = [&["--debug"], &args[..]].concat();
+    for rust_log in [None, Some("off"), Some("trace")] {
+        let stderr = run_for_stderr(rust_log, &args, 0, "A");
+        // from planning
+        assert!(stderr.contains("Auto-inserting tee: overlay"), "{stderr}");
+        // from execution
+        assert!(stderr.contains("scenario_executor"), "{stderr}");
+        assert!(!stderr.contains("TRACE"), "{stderr}");
+    }
+}
+
+#[test]
+fn debug_compose() {
+    // the option is in the last block, but the message is from planning of the first one
+    let stderr = run_for_stderr(
+        None,
+        &[
+            "--compose",
+            "-b",
+            "--tee=devnull:",
+            "literal:A",
+            "stdio:",
+            ";",
+            "--debug",
+            "-b",
+            "literal:B",
+            "stdio:",
+        ],
+        0,
+        "AB",
+    );
+    assert!(stderr.contains("Auto-inserting tee: overlay"), "{stderr}");
+}
+
+#[test]
+fn quiet_and_debug_conflict() {
+    for args in [
+        &["-q", "--debug", "literal:A"][..],
+        &["--compose", "-q", "literal:A", "&", "--debug", "literal:B"][..],
+    ] {
+        let stderr = run_for_stderr(None, args, 1, "");
+        assert!(
+            stderr.contains("--quiet and --debug are incompatible"),
+            "{stderr}"
+        );
+    }
+}
+
 #[cfg(feature = "online_tests")]
 #[test]
 fn simple_roundtrip() {

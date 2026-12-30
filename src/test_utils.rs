@@ -38,11 +38,17 @@ pub async fn test_websocat(s: &str) {
     run_websocat(s).await;
 }
 
-/// Like [`test_websocat`], but also check that diagnostic output contains `expected`.
+/// Like [`test_websocat`], but also check that diagnostic output contains `expected`,
+/// or is empty if `expected` is empty.
 pub async fn test_websocat_stderr(s: &str, expected: &str) {
     let stderr = String::from_utf8_lossy(&run_websocat(s).await).into_owned();
+    let ok = if expected.is_empty() {
+        stderr.is_empty()
+    } else {
+        stderr.contains(expected)
+    };
     assert!(
-        stderr.contains(expected),
+        ok,
         "expected {expected:?} in diagnostic output, got {stderr:?}"
     );
 }
@@ -57,10 +63,16 @@ pub async fn run_websocat(s: &str) -> Vec<u8> {
     let registry = super::scenario_executor::types::Registry::default();
     let exit_code = ExitCodeTracker::new();
 
-    
-    let ret =
-        crate::websocat_main(argv, stderr.clone(), time_base, false, registry, exit_code).await;
-    
+    let ret = crate::websocat_main(
+        argv,
+        stderr.clone(),
+        time_base,
+        false,
+        registry,
+        exit_code,
+        |_| (),
+    )
+    .await;
 
     if let Err(ref e) = ret {
         std::io::stderr().write_all(&stderr.content()).unwrap();
@@ -93,6 +105,7 @@ pub async fn test_two_websocats(s1: &str, s2: &str, wait_ms: u64) {
         false,
         registry.clone(),
         exit_code.clone(),
+        |_| (),
     );
     let wsc2 = crate::websocat_main(
         argv2,
@@ -101,6 +114,7 @@ pub async fn test_two_websocats(s1: &str, s2: &str, wait_ms: u64) {
         false,
         registry.clone(),
         exit_code.clone(),
+        |_| (),
     );
 
     let h1 = tokio::spawn(wsc1);
@@ -149,6 +163,7 @@ pub async fn test_three_websocats(s1: &str, s2: &str, s3: &str, wait1_ms: u64, w
         false,
         registry.clone(),
         exit_code.clone(),
+        |_| (),
     );
     let wsc2 = crate::websocat_main(
         argv2,
@@ -157,6 +172,7 @@ pub async fn test_three_websocats(s1: &str, s2: &str, s3: &str, wait1_ms: u64, w
         false,
         registry.clone(),
         exit_code.clone(),
+        |_| (),
     );
     let wsc3 = crate::websocat_main(
         argv3,
@@ -165,6 +181,7 @@ pub async fn test_three_websocats(s1: &str, s2: &str, s3: &str, wait1_ms: u64, w
         false,
         registry.clone(),
         exit_code.clone(),
+        |_| (),
     );
 
     let h1 = tokio::spawn(wsc1);

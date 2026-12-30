@@ -293,3 +293,9 @@ t_p!(teee17, r#" --lengthprefixed-nbytes=1 --lengthprefixed-continuations -bU de
    tee:lengthprefixed:mss:'R \x811||T30|R \x011|T30|R \x813|T30|R \x013' 
    --tee=lengthprefixed:mss:'T1|R \x812'
    --tee-tolerate-torn-msgs"#);
+
+t_p_stderr!(warnings1, "--null-terminated mss:'' mss:''", "Using --binary mode by default\nwarning: You have specified separator-related option");
+t_p_stderr!(warnings_quiet1, "-q --null-terminated mss:'' mss:''", "");
+t_p_stderr!(warnings2, "-b --global-timeout-ms=10 dummy: registry-stream-listen:", "warning: Listening specifier should be the first specifier");
+t_p_stderr!(warnings_quiet2, "-bq --global-timeout-ms=10 dummy: registry-stream-listen:", "");
+t_p_stderr!(warnings_quiet_compose, "--compose --null-terminated mss:'' mss:'' ';' -q -b dummy: dummy:", "");
