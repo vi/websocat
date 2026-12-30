@@ -7,7 +7,7 @@ use super::{ConstructParams, L2rUser, Options, PeerConstructor, Specifier};
 
 pub extern crate native_tls;
 extern crate readwrite;
-extern crate tokio_tls;
+pub extern crate tokio_tls;
 
 use self::native_tls::{Identity as Pkcs12, TlsAcceptor, TlsConnector};
 use self::tokio_tls::{TlsAcceptor as TlsAcceptorExt, TlsConnector as TlsConnectorExt};

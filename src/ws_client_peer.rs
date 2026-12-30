@@ -1,22 +1,28 @@
 extern crate hyper;
 extern crate websocket;
 
-use self::websocket::client::r#async::ClientNew;
 use self::websocket::stream::r#async::Stream as WsStream;
-use self::websocket::ClientBuilder;
+#[cfg(feature = "ssl")]
+use self::websocket::result::WebSocketOtherError;
+use self::websocket::{ClientBuilder, WebSocketError};
 use futures::future::Future;
 
-use std::net::SocketAddr;
+use std::net::{SocketAddr, ToSocketAddrs};
 use std::rc::Rc;
 
 use self::websocket::client::Url;
 
-use super::{box_up_err, peer_err, peer_strerr, BoxedNewPeerFuture, Peer, Result};
+use super::{box_up_err, peer_err, BoxedNewPeerFuture, Peer};
+#[cfg(feature = "ssl")]
+use super::peer_strerr;
 
+#[cfg(feature = "ssl")]
+use super::ssl_peer::native_tls;
 use super::ws_peer::PeerForWs;
 use super::{once, ConstructParams, Options, PeerConstructor, Specifier};
 
-use self::hyper::header::Headers;
+use self::hyper::header::{Authorization, Basic, Headers};
+use url::Position;
 
 #[derive(Debug, Clone)]
 pub struct WsClient(pub Url);
@@ -134,21 +140,33 @@ Example: connect to echo server, observing WebSocket TCP packet exchange
 "#
 );
 
-fn get_ws_client_peer_impl<S, F>(uri: &Url, opts: Rc<Options>, f: F) -> BoxedNewPeerFuture
+/// Perform WebSocket handshake over the already established connection
+fn handshake<S>(uri: &Url, opts: Rc<Options>, stream: S) -> BoxedNewPeerFuture
 where
     S: WsStream + Send + 'static,
-    F: FnOnce(ClientBuilder) -> Result<ClientNew<S>>,
 {
-    let stage1 = ClientBuilder::from_url(uri);
-    let stage2 = if opts.custom_headers.is_empty() {
-        stage1
-    } else {
-        let mut h = Headers::new();
-        for (hn, hv) in opts.custom_headers.clone() {
-            h.append_raw(hn, hv);
+    let mut uri = uri.clone();
+    let mut h = Headers::new();
+    for (hn, hv) in opts.custom_headers.clone() {
+        h.append_raw(hn, hv);
+    }
+    if h.get_raw("Host").is_some() {
+        // `ClientBuilder` overwrites `Host` with the host from the URL, unless the URL has none.
+        // `file:` is the scheme that allows that. It can't have credentials, so add them here.
+        if !uri.username().is_empty() {
+            h.set(Authorization(Basic {
+                username: uri.username().to_owned(),
+                password: uri.password().map(|x| x.to_owned()),
+            }));
         }
-        stage1.custom_headers(&h)
-    };
+        let path_and_query = &uri[Position::BeforePath..Position::AfterQuery];
+        let path_and_query = path_and_query.strip_prefix('/').unwrap_or(path_and_query);
+        uri = match format!("file:///{}", path_and_query).parse() {
+            Ok(x) => x,
+            Err(e) => return peer_err(e),
+        };
+    }
+    let stage2 = ClientBuilder::from_url(&uri).custom_headers(&h);
     let stage3 = if let Some(ref x) = opts.origin {
         stage2.origin(x.clone())
     } else {
@@ -165,12 +183,9 @@ where
         stage4
     };
     let stage6 = stage5.max_dataframe_size(opts.max_ws_frame_length).max_message_size(opts.max_ws_message_length);
-    let after_connect = match f(stage6) {
-        Ok(x) => x,
-        Err(_) => return peer_strerr("Failed to make TLS connector"),
-    };
     Box::new(
-        after_connect
+        stage6
+            .async_connect_on(stream)
             .map(move |(duplex, headers)| {
                 info!("Connected to ws, response headers: {:?}", headers);
                 let close_on_shutdown = !opts.websocket_dont_close;
@@ -183,59 +198,60 @@ where
 pub fn get_ws_client_peer(uri: &Url, opts: Rc<Options>) -> BoxedNewPeerFuture {
     info!("get_ws_client_peer");
 
-    #[allow(unused)]
-    let tls_insecure = opts.tls_insecure;
-    #[allow(unused)]
-    let client_ident = opts.client_pkcs12_der.clone();
-    #[allow(unused)]
-    let client_ident_passwd = opts.client_pkcs12_passwd.clone();
+    let addrs: Vec<SocketAddr> = match uri.to_socket_addrs() {
+        Ok(x) => x.collect(),
+        Err(e) => return peer_err(WebSocketError::from(e)),
+    };
+    let tcp = crate::net_peer::tcp_race(&addrs).map_err(WebSocketError::Other);
+    let uri = uri.clone();
 
-    get_ws_client_peer_impl(uri, opts, |before_connect| {
-        #[cfg(feature = "ssl")]
-        let mut builder_ = super::ssl_peer::native_tls::TlsConnector::builder();
-        #[cfg(feature = "ssl")]
-        let builder = builder_
-            .danger_accept_invalid_certs(tls_insecure)
-            .danger_accept_invalid_hostnames(tls_insecure);
-
-        #[cfg(feature = "ssl")]
-        let after_connect = {
-            let identity = if let Some(client_ident) = client_ident {
-                super::ssl_peer::native_tls::Identity::from_pkcs12(
-                    &client_ident,
-                    &client_ident_passwd.unwrap_or("".to_string()),
-                )
-                .map_err(|e| {
-                    error!(
-                        "Unable to parse client identity: {}\nContinuing without a client identity",
-                        e
-                    )
+    #[cfg(feature = "ssl")]
+    {
+        if uri.scheme() == "wss" || uri.scheme() == "https" {
+            let tls = match tls_connector(&opts) {
+                Ok(x) => super::ssl_peer::tokio_tls::TlsConnector::from(x),
+                Err(_) => return peer_strerr("Failed to make TLS connector"),
+            };
+            let host = uri.host_str().unwrap_or("").to_owned();
+            return Box::new(
+                tcp.and_then(move |s| {
+                    tls.connect(&host, s)
+                        .map_err(|e| WebSocketError::from(WebSocketOtherError::TlsError(e)))
                 })
-                .ok()
-            } else {
-                None
-            };
+                .map_err(box_up_err)
+                .and_then(move |s| handshake(&uri, opts, s)),
+            );
+        }
+    }
+    Box::new(
+        tcp.map_err(box_up_err)
+            .and_then(move |s| handshake(&uri, opts, s)),
+    )
+}
 
-            let tls_opts = if let Some(client_ident) = identity {
+#[cfg(feature = "ssl")]
+fn tls_connector(opts: &Options) -> native_tls::Result<native_tls::TlsConnector> {
+    let mut builder = native_tls::TlsConnector::builder();
+    builder
+        .danger_accept_invalid_certs(opts.tls_insecure)
+        .danger_accept_invalid_hostnames(opts.tls_insecure);
+
+    if let Some(ref client_ident) = opts.client_pkcs12_der {
+        match native_tls::Identity::from_pkcs12(
+            client_ident,
+            opts.client_pkcs12_passwd.as_deref().unwrap_or(""),
+        ) {
+            Ok(identity) => {
                 debug!("Adding client identity to the TLS connection");
-                Some(builder.identity(client_ident).build()?)
-            } else {
-                Some(builder.build()?)
-            };
-            before_connect.async_connect_with_cb(tls_opts, |addrs| {
-                let addrs : Vec<SocketAddr> = addrs.collect();
-                let r = crate::net_peer::tcp_race(&addrs);
-                let r = r.map_err(|e|{
-                    websocket::WebSocketError::Other(e)
-                });
-                Box::new(r)
-            })
-        };
-        /// FIXME: happy eyeballs without TLS support
-        #[cfg(not(feature = "ssl"))]
-        let after_connect = before_connect.async_connect_insecure();
-        Ok(after_connect)
-    })
+                builder.identity(identity);
+            }
+            Err(e) => error!(
+                "Unable to parse client identity: {}\nContinuing without a client identity",
+                e
+            ),
+        }
+    }
+    builder.build()
 }
 
 unsafe impl Send for PeerForWs {
@@ -244,7 +260,5 @@ unsafe impl Send for PeerForWs {
 
 pub fn get_ws_client_peer_wrapped(uri: &Url, inner: Peer, opts: Rc<Options>) -> BoxedNewPeerFuture {
     info!("get_ws_client_peer_wrapped");
-    get_ws_client_peer_impl(uri, opts, |before_connect| {
-        Ok(before_connect.async_connect_on(PeerForWs(inner)))
-    })
+    handshake(uri, opts, PeerForWs(inner))
 }

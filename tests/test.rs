@@ -289,3 +289,81 @@ fn ws_unix_server_aliases() {
     let s2 = spec("l-ws-abstract:zxc").unwrap();
     assert_eq!(format!("{:?}", s2), r#"WsServer(AbstractListen("zxc"))"#);
 }
+
+/// Runs websocat with `ADDR` in arguments replaced by the address of a server that records the request
+fn record_handshake_request(args: &[&str]) -> Vec<String> {
+    use std::io::BufRead;
+    use std::process::{Command, Stdio};
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap().to_string();
+    let server = std::thread::spawn(move || {
+        let (socket, _) = listener.accept().unwrap();
+        let timeout = std::time::Duration::from_secs(10);
+        socket.set_read_timeout(Some(timeout)).unwrap();
+        std::io::BufReader::new(socket)
+            .lines()
+            .map(|x| x.unwrap())
+            .take_while(|x| !x.is_empty())
+            .collect()
+    });
+    // fails, as the server disconnects without replying
+    let _ = Command::new(env!("CARGO_BIN_EXE_websocat"))
+        .args(args.iter().map(|x| x.replace("ADDR", &addr)))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .unwrap();
+    // don't wait forever if websocat has not connected
+    let _ = std::net::TcpStream::connect(&addr);
+    server.join().unwrap()
+}
+
+fn find_headers<'a>(request: &'a [String], name: &str) -> Vec<&'a str> {
+    request[1..]
+        .iter()
+        .map(|x| x.split_once(": ").unwrap())
+        .filter(|(n, _)| n.eq_ignore_ascii_case(name))
+        .map(|(_, v)| v)
+        .collect()
+}
+
+#[test]
+fn custom_host_header() {
+    let r = record_handshake_request(&["-H=Host: Example.com:80", "-", "ws://ADDR//a/b%20c?d=e"]);
+    assert_eq!(r[0], "GET //a/b%20c?d=e HTTP/1.1");
+    assert_eq!(find_headers(&r, "Host"), ["Example.com:80"]);
+
+    let r = record_handshake_request(&["-H=host:example.com", "-H=X: y", "-", "ws://ADDR?"]);
+    assert_eq!(r[0], "GET /? HTTP/1.1");
+    assert_eq!(find_headers(&r, "Host"), ["example.com"]);
+    assert_eq!(find_headers(&r, "X"), ["y"]);
+}
+
+#[test]
+fn custom_host_header_keeps_credentials_from_url() {
+    let r = record_handshake_request(&["-H=Host: example.com", "-", "ws://user:pass@ADDR/"]);
+    assert_eq!(find_headers(&r, "Host"), ["example.com"]);
+    assert_eq!(find_headers(&r, "Authorization"), ["Basic dXNlcjpwYXNz"]);
+}
+
+#[test]
+fn custom_host_header_ws_connect() {
+    let r = record_handshake_request(&[
+        "-H=Host: example.com",
+        "--ws-c-uri=ws://example.org/a",
+        "-",
+        "ws-c:tcp:ADDR",
+    ]);
+    assert_eq!(r[0], "GET /a HTTP/1.1");
+    assert_eq!(find_headers(&r, "Host"), ["example.com"]);
+}
+
+#[test]
+fn default_host_header() {
+    let r = record_handshake_request(&["-H=X: y", "-", "ws://ADDR/"]);
+    let host = find_headers(&r, "Host");
+    assert_eq!(host.len(), 1);
+    assert!(host[0].starts_with("127.0.0.1:"));
+}
