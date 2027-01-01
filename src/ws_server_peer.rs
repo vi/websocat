@@ -145,11 +145,7 @@ pub fn ws_upgrade_peer(
                         // Warn if not present in client protocols
                         let mut present = false;
                         if let Some(pp) = pp {
-                            if let Some(pp) = pp.iter().next() {
-                                if pp == &rp {
-                                    present = true;
-                                }
-                            }
+                            present = pp.contains(&rp);
                         }
                         if !present {
                             if pp.is_none() {
@@ -254,4 +250,91 @@ pub fn ws_upgrade_peer(
         );
     let step4 = step3.map_err(box_up_err);
     Box::new(step4) as BoxedNewPeerFuture
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ws_upgrade_peer;
+    use crate::{L2rUser, Options, Peer};
+    use futures::{Async, Future, Poll};
+    use std::cell::RefCell;
+    use std::io::{Cursor, Write};
+    use std::rc::Rc;
+    use tokio_io::AsyncWrite;
+
+    struct SharedWriter(Rc<RefCell<Vec<u8>>>);
+
+    impl Write for SharedWriter {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0.borrow_mut().extend_from_slice(buf);
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl AsyncWrite for SharedWriter {
+        fn shutdown(&mut self) -> Poll<(), std::io::Error> {
+            Ok(Async::Ready(()))
+        }
+    }
+
+    fn run_upgrade(extra_headers: &str, server_protocol: Option<&str>) -> (bool, String) {
+        let req = format!(
+            "GET / HTTP/1.1\r\n\
+             Host: localhost\r\n\
+             Upgrade: websocket\r\n\
+             Connection: Upgrade\r\n\
+             Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\
+             Sec-WebSocket-Version: 13\r\n\
+             {}\r\n",
+            extra_headers
+        );
+        let out = Rc::new(RefCell::new(Vec::new()));
+        let peer = Peer::new(
+            Cursor::new(req.into_bytes()),
+            SharedWriter(out.clone()),
+            None,
+        );
+        let res = ws_upgrade_peer(
+            peer,
+            Rc::new(None),
+            Rc::new(vec![]),
+            server_protocol.map(|s| s.to_string()),
+            vec![],
+            Rc::new(Options::default()),
+            L2rUser::ReadFrom(Rc::new(Default::default())),
+        )
+        .wait();
+        let response = String::from_utf8(out.borrow().clone()).unwrap();
+        (res.is_ok(), response)
+    }
+
+    #[test]
+    fn server_protocol_matches_non_first_offered_protocol() {
+        let (ok, resp) = run_upgrade("Sec-WebSocket-Protocol: foo, bar\r\n", Some("bar"));
+        assert!(ok, "expected upgrade to succeed, got response:\n{}", resp);
+        assert!(resp.starts_with("HTTP/1.1 101"));
+        assert!(resp.contains("Sec-WebSocket-Protocol: bar\r\n"));
+
+        let (ok, resp) = run_upgrade(
+            "Sec-WebSocket-Protocol: foo\r\nSec-WebSocket-Protocol: bar\r\n",
+            Some("bar"),
+        );
+        assert!(ok, "expected upgrade to succeed, got response:\n{}", resp);
+        assert!(resp.starts_with("HTTP/1.1 101"));
+        assert!(resp.contains("Sec-WebSocket-Protocol: bar\r\n"));
+    }
+
+    #[test]
+    fn server_protocol_rejects_unoffered_protocol() {
+        let (ok, resp) = run_upgrade("Sec-WebSocket-Protocol: foo, bar\r\n", Some("baz"));
+        assert!(
+            !ok,
+            "expected upgrade to be rejected, got response:\n{}",
+            resp
+        );
+        assert!(resp.starts_with("HTTP/1.1 400"));
+    }
 }
