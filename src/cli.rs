@@ -349,6 +349,21 @@ pub struct WebsocatArgs {
     #[arg(long)]
     pub no_lints: bool,
 
+    /// Do not print logs and warnings. Overrides `RUST_LOG`.
+    ///
+    /// Errors that prevent Websocat from starting are still printed. Failures that happen later, like a refused
+    /// connection, are logs, so they are not. The exit code stays the same. Output that you explicitly request, like `log:` overlay, is not affected.
+    ///
+    /// In --compose mode it applies to the whole process, regardless of which sub-session it is specified in.
+    #[arg(long, short = 'q')]
+    pub quiet: bool,
+
+    /// Print debug logs, like with `RUST_LOG=debug`. Overrides `RUST_LOG`.
+    ///
+    /// In --compose mode it applies to the whole process, regardless of which sub-session it is specified in.
+    #[arg(long)]
+    pub debug: bool,
+
     /// Do not automatically transform endpoints and overlays to their appropriate low-level form.
     /// Many things will fail in this mode.
     #[arg(long)]
@@ -735,6 +750,8 @@ pub struct WebsocatGlobalArgs {
     pub dump_spec: bool,
     pub scenario: Option<PathBuf>,
     pub dump_spec_phase0: bool,
+    pub quiet: bool,
+    pub debug: bool,
 }
 
 impl WebsocatGlobalArgs {
@@ -763,6 +780,11 @@ impl WebsocatGlobalArgs {
         }
         if args.dump_spec_phase0 {
             self.dump_spec_phase0 = true;
+        }
+        self.quiet |= args.quiet;
+        self.debug |= args.debug;
+        if self.quiet && self.debug {
+            anyhow::bail!("--quiet and --debug are incompatible");
         }
         Ok(())
     }
