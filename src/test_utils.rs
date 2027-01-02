@@ -1,3 +1,4 @@
+#![cfg(tokio_unstable)]
 use std::{
     ffi::OsString,
     io::{Cursor, Write},
@@ -56,8 +57,10 @@ pub async fn run_websocat(s: &str) -> Vec<u8> {
     let registry = super::scenario_executor::types::Registry::default();
     let exit_code = ExitCodeTracker::new();
 
+    
     let ret =
         crate::websocat_main(argv, stderr.clone(), time_base, false, registry, exit_code).await;
+    
 
     if let Err(ref e) = ret {
         std::io::stderr().write_all(&stderr.content()).unwrap();
@@ -206,7 +209,7 @@ macro_rules! t {
 #[macro_export]
 macro_rules! t_p_stderr {
     ($n:ident, $x:literal, $e:literal $(,)?) => {
-        #[tokio::test(start_paused = true)]
+        #[tokio::test(start_paused = true, unhandled_panic = "shutdown_runtime")]
         async fn $n() {
             websocat::test_utils::test_websocat_stderr($x, $e).await;
         }
@@ -215,7 +218,7 @@ macro_rules! t_p_stderr {
 #[macro_export]
 macro_rules! t_p {
     ($n:ident, $x:literal $(,)?) => {
-        #[tokio::test(start_paused = true)]
+        #[tokio::test(start_paused = true, unhandled_panic = "shutdown_runtime")]
         async fn $n() {
             websocat::test_utils::test_websocat($x).await;
         }
@@ -225,7 +228,7 @@ macro_rules! t_p {
 #[macro_export]
 macro_rules! t2 {
     ($n:ident, $x:literal, $y:literal $(,)?) => {
-        #[tokio::test]
+        #[tokio::test(unhandled_panic = "shutdown_runtime")]
         async fn $n() {
             websocat::test_utils::test_two_websocats($x, $y, 0).await;
         }
@@ -235,7 +238,7 @@ macro_rules! t2 {
 #[macro_export]
 macro_rules! t2w {
     ($n:ident, $x:literal, $y:literal $(,)?) => {
-        #[tokio::test]
+        #[tokio::test(unhandled_panic = "shutdown_runtime")]
         async fn $n() {
             websocat::test_utils::test_two_websocats($x, $y, 50).await;
         }
@@ -245,7 +248,7 @@ macro_rules! t2w {
 #[macro_export]
 macro_rules! t3w {
     ($n:ident, $x:literal, $y:literal, $z:literal $(,)?) => {
-        #[tokio::test]
+        #[tokio::test(unhandled_panic = "shutdown_runtime")]
         async fn $n() {
             websocat::test_utils::test_three_websocats($x, $y, $z, 50, 10).await;
         }
@@ -255,7 +258,7 @@ macro_rules! t3w {
 #[macro_export]
 macro_rules! t3w_p {
     ($n:ident, $x:literal, $y:literal, $z:literal $(,)?) => {
-        #[tokio::test(start_paused = true)]
+        #[tokio::test(start_paused = true, unhandled_panic = "shutdown_runtime")]
         async fn $n() {
             websocat::test_utils::test_three_websocats($x, $y, $z, 50, 10).await;
         }
@@ -266,7 +269,7 @@ macro_rules! t3w_p {
 macro_rules! t_unix {
     ($n:ident, $x:literal $(,)?) => {
         #[cfg(unix)]
-        #[tokio::test]
+        #[tokio::test(unhandled_panic = "shutdown_runtime")]
         async fn $n() {
             websocat::test_utils::test_websocat($x).await;
         }
@@ -277,7 +280,7 @@ macro_rules! t_unix {
 macro_rules! t2w_unix {
     ($n:ident, $x:literal, $y:literal $(,)?) => {
         #[cfg(unix)]
-        #[tokio::test]
+        #[tokio::test(unhandled_panic = "shutdown_runtime")]
         async fn $n() {
             websocat::test_utils::test_two_websocats($x, $y, 50).await;
         }
@@ -288,7 +291,7 @@ macro_rules! t2w_unix {
 macro_rules! t_online {
     ($n:ident, $x:literal $(,)?) => {
         #[cfg(feature = "online_tests")]
-        #[tokio::test]
+        #[tokio::test(unhandled_panic = "shutdown_runtime")]
         async fn $n() {
             websocat::test_utils::test_websocat($x).await;
         }
@@ -299,7 +302,7 @@ macro_rules! t_online {
 macro_rules! t2w_online {
     ($n:ident, $x:literal, $y:literal $(,)?) => {
         #[cfg(feature = "online_tests")]
-        #[tokio::test]
+        #[tokio::test(unhandled_panic = "shutdown_runtime")]
         async fn $n() {
             websocat::test_utils::test_two_websocats($x, $y, 50).await;
         }
@@ -310,7 +313,7 @@ macro_rules! t2w_online {
 macro_rules! t_linux {
     ($n:ident, $x:literal $(,)?) => {
         #[cfg(target_os = "linux")]
-        #[tokio::test]
+        #[tokio::test(unhandled_panic = "shutdown_runtime")]
         async fn $n() {
             websocat::test_utils::test_websocat($x).await;
         }
@@ -320,7 +323,7 @@ macro_rules! t_linux {
 macro_rules! t2w_linux {
     ($n:ident, $x:literal, $y:literal $(,)?) => {
         #[cfg(target_os = "linux")]
-        #[tokio::test]
+        #[tokio::test(unhandled_panic = "shutdown_runtime")]
         async fn $n() {
             websocat::test_utils::test_two_websocats($x, $y, 50).await;
         }

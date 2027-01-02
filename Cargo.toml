@@ -79,3 +79,6 @@ tokio = {version = "1.32",features=["test-util"]}
 #[patch.crates-io]
 #tokio-test = { path = "/mnt/fluff/vi/src/tokio/tokio-test" }
 #tokio = { path = "/mnt/fluff/vi/src/tokio/tokio" }
+
+[lints.rust]
+unexpected_cfgs = { level = "allow", check-cfg = ['cfg(tokio_unstable)'] }

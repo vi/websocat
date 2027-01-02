@@ -1,4 +1,5 @@
 #![cfg_attr(rustfmt, rustfmt::skip)]
+#![cfg(tokio_unstable)]
 use websocat::{t,t2,t3w_p,t_p,t_p_stderr};
 
 t!(dummy, "-b dummy: dummy:");
