@@ -409,17 +409,28 @@ impl<T: WsStream + 'static> Write for WsWriteWrapper<T> {
 
         let origlen = buf.len();
 
-        if let Some(pr) = &self.text_prefix {
-            if buf.starts_with(pr.as_bytes()) {
-                effective_mode = Mode1::Text;
-                buf = &buf[pr.len()..];
-            }
-        }
-        if let Some(pr) = &self.binary_prefix {
-            if buf.starts_with(pr.as_bytes()) {
+        let text_match = self
+            .text_prefix
+            .as_deref()
+            .filter(|pr| buf.starts_with(pr.as_bytes()));
+        let binary_match = self
+            .binary_prefix
+            .as_deref()
+            .filter(|pr| buf.starts_with(pr.as_bytes()));
+        match (text_match, binary_match) {
+            (Some(tp), Some(bp)) if bp.len() > tp.len() => {
                 effective_mode = Mode1::Binary;
-                buf = &buf[pr.len()..];
+                buf = &buf[bp.len()..];
             }
+            (Some(tp), _) => {
+                effective_mode = Mode1::Text;
+                buf = &buf[tp.len()..];
+            }
+            (None, Some(bp)) => {
+                effective_mode = Mode1::Binary;
+                buf = &buf[bp.len()..];
+            }
+            (None, None) => {}
         }
 
         let decode_base64 = match effective_mode {
@@ -737,4 +748,148 @@ pub fn finish_building_ws_peer<S>(opts: &super::Options, duplex: Duplex<S>, clos
     };
 
     Peer::new(ws_str, ws_sin, hup)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::finish_building_ws_peer;
+    use crate::Options;
+    use futures::{Async, Future, Poll, Stream};
+    use std::io::{Cursor, Read, Write};
+    use std::sync::{Arc, Mutex};
+    use tokio_codec::Decoder;
+    use tokio_io::{AsyncRead, AsyncWrite};
+    use websocket::OwnedMessage;
+    use websocket_base::codec::ws::{Context, MessageCodec};
+
+    #[derive(Clone, Default)]
+    struct SharedBuf(Arc<Mutex<Vec<u8>>>);
+
+    impl Read for SharedBuf {
+        fn read(&mut self, _buf: &mut [u8]) -> std::io::Result<usize> {
+            Err(std::io::ErrorKind::WouldBlock.into())
+        }
+    }
+
+    impl AsyncRead for SharedBuf {}
+
+    impl Write for SharedBuf {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(buf);
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl AsyncWrite for SharedBuf {
+        fn shutdown(&mut self) -> Poll<(), std::io::Error> {
+            Ok(Async::Ready(()))
+        }
+    }
+
+    fn send_and_decode(opts: Options, messages: &[&[u8]]) -> Vec<OwnedMessage> {
+        let out = SharedBuf::default();
+        let duplex = MessageCodec::new(Context::Server).framed(out.clone());
+        let mut peer = finish_building_ws_peer(&opts, duplex, false, None);
+        for msg in messages {
+            assert_eq!(peer.1.write(msg).unwrap(), msg.len());
+            peer.1.flush().unwrap();
+        }
+        let wire = out.0.lock().unwrap().clone();
+        MessageCodec::<OwnedMessage>::new(Context::Client)
+            .framed(Cursor::new(wire))
+            .collect()
+            .wait()
+            .unwrap()
+    }
+
+    #[test]
+    fn text_prefix_payload_starting_with_binary_prefix_is_not_reclassified() {
+        let opts = Options {
+            websocket_text_mode: false,
+            ws_text_prefix: Some("t".to_string()),
+            ws_binary_prefix: Some("b".to_string()),
+            ..Options::default()
+        };
+        let frames = send_and_decode(opts, &[b"tbye", b"tb", b"btext", b"plain"]);
+        assert_eq!(
+            frames,
+            vec![
+                OwnedMessage::Text("bye".to_string()),
+                OwnedMessage::Text("b".to_string()),
+                OwnedMessage::Binary(b"text".to_vec()),
+                OwnedMessage::Binary(b"plain".to_vec()),
+            ]
+        );
+    }
+
+    #[test]
+    fn text_prefix_with_binary_base64_does_not_decode_text_payload() {
+        let opts = Options {
+            websocket_text_mode: true,
+            ws_text_prefix: Some("t".to_string()),
+            ws_binary_prefix: Some("b".to_string()),
+            ws_binary_base64: true,
+            ..Options::default()
+        };
+        let frames = send_and_decode(opts, &[b"tbaGVsbG8=", b"baGVsbG8=\n"]);
+        assert_eq!(
+            frames,
+            vec![
+                OwnedMessage::Text("baGVsbG8=".to_string()),
+                OwnedMessage::Binary(b"hello".to_vec()),
+            ]
+        );
+    }
+
+    #[test]
+    fn overlapping_prefixes_match_longest_once() {
+        let opts = Options {
+            websocket_text_mode: false,
+            ws_text_prefix: Some("t".to_string()),
+            ws_binary_prefix: Some("tb".to_string()),
+            ..Options::default()
+        };
+        let frames = send_and_decode(opts, &[b"tbhello", b"thello", b"ttb"]);
+        assert_eq!(
+            frames,
+            vec![
+                OwnedMessage::Binary(b"hello".to_vec()),
+                OwnedMessage::Text("hello".to_string()),
+                OwnedMessage::Text("tb".to_string()),
+            ]
+        );
+
+        let opts = Options {
+            websocket_text_mode: false,
+            ws_text_prefix: Some("bt".to_string()),
+            ws_binary_prefix: Some("b".to_string()),
+            ..Options::default()
+        };
+        let frames = send_and_decode(opts, &[b"btbhello", b"bhello"]);
+        assert_eq!(
+            frames,
+            vec![
+                OwnedMessage::Text("bhello".to_string()),
+                OwnedMessage::Binary(b"hello".to_vec()),
+            ]
+        );
+
+        let opts = Options {
+            websocket_text_mode: false,
+            ws_text_prefix: Some("".to_string()),
+            ws_binary_prefix: Some("b".to_string()),
+            ..Options::default()
+        };
+        let frames = send_and_decode(opts, &[b"bhello", b"hello"]);
+        assert_eq!(
+            frames,
+            vec![
+                OwnedMessage::Binary(b"hello".to_vec()),
+                OwnedMessage::Text("hello".to_string()),
+            ]
+        );
+    }
 }
