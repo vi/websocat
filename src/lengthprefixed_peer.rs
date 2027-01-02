@@ -189,6 +189,11 @@ impl Write for Packet2LengthPrefixedWrapper {
         // Assuming `write` is retried with the same buffer when we return WouldBlock
         loop {
             if self.length_pos == self.length_starting_pos {
+                let header_bytes = self.length_ending_pos - self.length_starting_pos;
+                if header_bytes < 8 && (buf.len() as u64) >> (8 * header_bytes) != 0 {
+                    error!("Packet of {} bytes does not fit in {}-byte length prefix", buf.len(), header_bytes);
+                    return Err(io_other_error(simple_err("Packet length overflow".into())));
+                }
                 if self.little_endian {
                     self.length_buffer = (buf.len() as u64).to_le_bytes()
                 } else {
@@ -228,5 +233,48 @@ impl Write for Packet2LengthPrefixedWrapper {
 impl AsyncWrite for Packet2LengthPrefixedWrapper {
     fn shutdown(&mut self) -> futures::Poll<(), std::io::Error> {
         self.inner.shutdown()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Packet2LengthPrefixedWrapper;
+    use std::cell::RefCell;
+    use std::io::Write;
+    use std::rc::Rc;
+
+    #[derive(Clone, Default)]
+    struct Sink(Rc<RefCell<Vec<u8>>>);
+    impl Write for Sink {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0.borrow_mut().extend_from_slice(buf);
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    impl tokio_io::AsyncWrite for Sink {
+        fn shutdown(&mut self) -> futures::Poll<(), std::io::Error> {
+            Ok(().into())
+        }
+    }
+
+    #[test]
+    fn lengthprefixed_rejects_packet_too_long_for_header() {
+        let sink = Sink::default();
+        let mut w = Packet2LengthPrefixedWrapper {
+            inner: Box::new(sink.clone()),
+            length_buffer: [0; 8],
+            length_starting_pos: 7,
+            length_pos: 7,
+            length_ending_pos: 8,
+            little_endian: false,
+            data_written_so_far: 0,
+        };
+        assert!(w.write(&[0u8; 300]).is_err());
+        assert!(sink.0.borrow().is_empty());
+        assert_eq!(w.write(&[1, 2]).unwrap(), 2);
+        assert_eq!(&*sink.0.borrow(), &[2, 1, 2]);
     }
 }
