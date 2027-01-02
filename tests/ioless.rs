@@ -68,6 +68,7 @@ t_p!(lpping1, r#"-b --ping-interval 1 --lengthprefixed-include-control mock_stre
 t_p!(lpping_max, r#"-b --ping-interval 1 --max-sent-pings 2 --lengthprefixed-include-control mock_stream_socket:'T3500' pinger:lengthprefixed:mock_stream_socket:'W \x80\0\0\x0d\x09\0\0\0\0\0\0\0\x01\0\0\0\0|W \x80\0\0\x0d\x09\0\0\0\0\0\0\0\x02\0\0\0\0|W \x80\0\0\x01\x08'"#);
 t_p!(lpping_between_data, r#"-b --ping-interval 1 --lengthprefixed-include-control chunks:mock_stream_socket:'R ABC|T1500|R DEF' pinger:lengthprefixed:mock_stream_socket:'W \0\0\0\x03ABC|W \x80\0\0\x0d\x09\0\0\0\0\0\0\0\x01\0\0\0\0|W \0\0\0\x03DEF|W \x80\0\0\x01\x08'"#);
 t_p_stderr!(lpping_rtt, r#"-b --ping-interval 1 --max-sent-pings 1 --print-ping-rtts --lengthprefixed-include-control mock_stream_socket:'T1500' pinger:lengthprefixed:mock_stream_socket:'W \x80\0\0\x0d\x09\0\0\0\0\0\0\0\x01\0\0\0\0|R \x80\0\0\x0d\x0a\0\0\0\0\0\0\0\x01\0\0\0\0|W \x80\0\0\x01\x08'"#, "RTT 0.000000 s");
+t_p_stderr!(lpping_rtt2, r#"-b --ping-interval 1 --max-sent-pings 1 --print-ping-rtts --lengthprefixed-include-control mock_stream_socket:'T1500' pinger:lengthprefixed:mock_stream_socket:'W \x80\0\0\x0d\x09\0\0\0\0\0\0\0\x01\0\0\0\0|T 333|R \x80\0\0\x0d\x0a\0\0\0\0\0\0\0\x01\0\0\0\0|W \x80\0\0\x01\x08'"#, "RTT 0.333000 s");
 
 #[tokio::test]
 async fn pinger_insertion() {
