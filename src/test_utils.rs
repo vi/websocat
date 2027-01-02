@@ -46,7 +46,8 @@ pub async fn test_websocat_stderr(s: &str, expected: &str) {
     );
 }
 
-async fn run_websocat(s: &str) -> Vec<u8> {
+/// Run Websocat and return its diagnostic output
+pub async fn run_websocat(s: &str) -> Vec<u8> {
     let mut argv: Vec<OsString> = vec!["websocat".into()];
     argv.extend(shlex::split(s).unwrap().into_iter().map(|x| x.into()));
 

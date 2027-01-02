@@ -42,6 +42,20 @@ impl SpecifierStack {
         }
         false
     }
+
+    /// Like `contains_overlay`, but also look into the nodes of patched `write-splitoff:` and `tee:`
+    pub fn contains_overlay_nested(&self, x: OverlayDiscriminants) -> bool {
+        self.contains_overlay(x)
+            || match self.innermost {
+                Endpoint::WriteSplitoff {
+                    ref read,
+                    ref write,
+                } => read.contains_overlay_nested(x) || write.contains_overlay_nested(x),
+                Endpoint::Tee { ref nodes } => nodes.iter().any(|n| n.contains_overlay_nested(x)),
+                _ => false,
+            }
+    }
+
     pub fn contains_endpoint(&self, x: EndpointDiscriminants) -> bool {
         let innermost_type: EndpointDiscriminants = (&self.innermost).into();
         if innermost_type == x {
@@ -158,6 +172,7 @@ impl Overlay {
             Overlay::WriteSplitoff => return None,
             Overlay::Defragment => Datarams,
             Overlay::Tee => Datarams,
+            Overlay::Pinger => Datarams,
         })
     }
     /// Socket type this overlay needs as an input. None means it handles both types.
@@ -187,6 +202,7 @@ impl Overlay {
             Overlay::WriteSplitoff => return None,
             Overlay::Defragment => Datarams,
             Overlay::Tee => Datarams,
+            Overlay::Pinger => Datarams,
         })
     }
 }
@@ -267,6 +283,7 @@ impl SpecifierStack {
                 Overlay::WriteSplitoff => multiconn = false,
                 Overlay::Defragment => {}
                 Overlay::Tee => {}
+                Overlay::Pinger => {}
             }
         }
 
@@ -351,6 +368,7 @@ impl SpecifierStack {
                 Overlay::WriteSplitoff => {}
                 Overlay::Defragment => {}
                 Overlay::Tee => {}
+                Overlay::Pinger => {}
             }
         }
 
